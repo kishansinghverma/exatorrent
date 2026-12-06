@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Send, fileviewpath, fileviewinfohash, fsfileinfo, fileType, socket, fileSize, filepagediscon } from './core';
+  import { Send, fileviewpath, fileviewinfohash, fsfileinfo, fileType, socket, fileSize } from './core';
   import slocation from 'slocation';
   import { onDestroy, onMount } from 'svelte';
 
@@ -15,12 +15,10 @@
       data1: $fileviewinfohash,
       data2: $fileviewpath
     });
-    filepagediscon.set(true);
     ft = fileType($fileviewpath);
   });
 
   onDestroy(() => {
-    filepagediscon.set(false);
     document.title = 'exatorrent';
   });
 </script>

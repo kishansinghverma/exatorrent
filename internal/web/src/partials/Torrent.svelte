@@ -262,6 +262,17 @@
                     </svg>
                   </div>
                 {/if}
+
+                <a
+                  href={`/api/stream/${infohash}/${file.path.split('/').map(encodeURIComponent).join('/')}`}
+                  download
+                  aria-label={`Download ${file.displaypath}`}
+                  title="Download file"
+                  class="-mr-1 flex items-center p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 ml-2 noHL">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v3h14v-3" />
+                  </svg>
+                </a>
               </div>
 
               <ProgStat bytescompleted={file?.bytescompleted} length={file?.length} offset={file?.offset} />

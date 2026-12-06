@@ -115,8 +115,6 @@ interface DiskStats {
 export let socket: WebSocket;
 export const isSignedIn = writable(false);
 export const isDisConnected = writable(false);
-export const filepagediscon = writable(false);
-
 export const dontstart = writable('false');
 export const isAdmin = writable(false);
 export const downloadslist: Writable<{ has: boolean; data: DlObject[] }> = writable({
@@ -370,9 +368,6 @@ export let SocketHandler = (event: MessageEvent) => {
         fsfileinfo.set(msg.data as FsFile);
       } else {
         fsfileinfo.set({} as FsFile);
-      }
-      if (get(filepagediscon) === true) {
-        socket?.readyState === WebSocket.OPEN ? socket?.close() : console.log('socket already closed');
       }
       break;
     case 'usersfortorrent':
