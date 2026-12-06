@@ -64,7 +64,9 @@ func (h *Hub) Remove(Uc *UserConn) {
 }
 
 func (h *Hub) RemoveUser(Username string) {
+	h.RLock()
 	conn, ok := h.Conns[Username]
+	h.RUnlock()
 	if ok && conn != nil {
 		conn.Close()
 	}

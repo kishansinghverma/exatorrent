@@ -4,15 +4,13 @@ Sorted from highest to lowest priority. Each item describes the issue and a sugg
 
 ## P0 — Critical security risks
 
-- [ ] **Keep passwords and session tokens out of browser storage, logs, API responses, and URLs.** The sign-in UI stores credentials and the session in `localStorage`; `core.ts` logs socket messages and outgoing requests; `GetUsers` can serialize each user's `Token`; and `File.svelte` places the session token in player/download URLs. **Suggested fix:** use an `HttpOnly`, `SameSite` session cookie for browser requests and websockets; omit tokens from user JSON; remove sensitive console logging; remove long-lived tokens from URLs. If external-player access must remain, use a short-lived, file-scoped credential instead of the account session token.
 
 - [x] **Keep downloaded active content out of the app's origin.** `TorrentServe` and `StreamFile` now force common HTML, SVG, script, XML, and WASM extensions to download, set an octet-stream content type with `nosniff`, and apply a sandbox CSP.
 
-- [ ] **Enforce torrent locks on every access path.** `toggletorrentlock` in `internal/core/socket.go` lets a regular user who is linked to a torrent unlock it. That turns files intended to be protected by the lock into publicly served files. Some lock checks also compare the raw URL infohash, so differently cased hashes may not match the stored lowercase hash. **Suggested fix:** restrict lock changes to admins; canonicalize parsed infohashes before every lock lookup; apply the same locked-torrent authorization rule to torrent and stream HTTP handlers and relevant socket file operations. Check an owned regular user and an unrelated unauthenticated request against a locked torrent.
 
 ## P1 — High priority correctness, privacy, and data integrity
 
-- [ ] **Revoke sessions reliably.** `SignOut` in `internal/web/src/partials/core.ts` only clears browser-side state/cookies, and open WebSocket connections can remain usable after a token change. Password-update handlers in `internal/core/socket.go` also continue after some database errors. **Suggested fix:** add a server-side logout/revoke operation that invalidates the session and closes the user's active socket; rotate tokens only after a successful password change; close sessions after account deletion or disablement; return immediately on update errors.
+- [x] **Revoke sessions reliably.** Sign-out now revokes the server-side token and closes the active socket; password and user-type changes atomically rotate the token, and deletion or disablement closes active sockets. Password-update handlers return on database errors.
 
 - [ ] **Never add public trackers to private torrents.** `updatetrackers` in `internal/core/routine.go` adds the global tracker list to every torrent; `AddfromSpec` and `AddTrackerstoTorrent` in `internal/core/engine.go` can also append trackers without consistently preserving private-torrent rules. **Suggested fix:** detect the private flag before adding trackers and reject public tracker additions on private torrents in every automatic and manual path. Preserve the private torrent's own announce list.
 

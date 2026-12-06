@@ -79,7 +79,7 @@ func (db *Sqlite3UserDb) UpdatePw(Username string, Password string) (err error) 
 	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err = sqlitex.Exec(db.Db, `update userdb set password=? where username=?;`, nil, string(bytes), Username)
+	err = sqlitex.Exec(db.Db, `update userdb set password=?, token=? where username=?;`, nil, string(bytes), uuid.New().String(), Username)
 	return
 }
 
@@ -99,7 +99,7 @@ func (db *Sqlite3UserDb) ChangeType(Username string, Type string) (err error) {
 	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err = sqlitex.Exec(db.Db, `update userdb set usertype=? where username=?;`, nil, ut, Username)
+	err = sqlitex.Exec(db.Db, `update userdb set usertype=?, token=? where username=?;`, nil, ut, uuid.New().String(), Username)
 	return
 }
 
@@ -181,6 +181,25 @@ func (db *Sqlite3UserDb) ValidateToken(Token string) (user string, ut int, err e
 		return "", -1, fmt.Errorf("user doesn't exist")
 	}
 	return
+}
+
+func (db *Sqlite3UserDb) RevokeToken(Token string, NewToken string) (user string, err error) {
+	if Token == "" {
+		return "", nil
+	}
+	var exists bool
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	err = sqlitex.Exec(db.Db, `select username from userdb where token=?;`, func(stmt *sqlite.Stmt) error {
+		exists = true
+		user = stmt.GetText("username")
+		return nil
+	}, Token)
+	if err != nil || !exists {
+		return user, err
+	}
+	err = sqlitex.Exec(db.Db, `update userdb set token=? where token=?;`, nil, NewToken, Token)
+	return user, err
 }
 
 func (db *Sqlite3UserDb) SetToken(Username string, Token string) (err error) {

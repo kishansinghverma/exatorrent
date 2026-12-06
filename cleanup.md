@@ -9,6 +9,7 @@ Temporary setup created to run this checkout locally. Remove these items when fi
 - Go build cache: `/private/tmp/exatorrent-gocache`
 - Go module cache and GOPATH: `/private/tmp/exatorrent-gopath`
 - Temporary Go build output: `/private/tmp/exatorrent-build-check`
+- This session's Go build used the default caches: `/Users/kishansinghverma/go/pkg/mod` and `/Users/kishansinghverma/Library/Caches/go-build`. These may contain pre-existing data; inspect before cleanup and remove only entries added by this build.
 - npm cache: `/private/tmp/exatorrent-npm-cache`
 - Temporary frontend dependency installation: `/private/tmp/exatorrent-webdev`
 

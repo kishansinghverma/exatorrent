@@ -78,6 +78,7 @@ type UserDb interface {
 	GetUsers() []*User
 	Validate(string, string) (int, bool)
 	ValidateToken(string) (string, int, error)
+	RevokeToken(string, string) (string, error)
 	SetToken(string, string) error
 	CheckUserExists(string) bool
 }

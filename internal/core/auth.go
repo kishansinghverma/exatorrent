@@ -77,6 +77,38 @@ func AuthCheck(w http.ResponseWriter, r *http.Request) {
 
 }
 
+func AuthLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     "session_token",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(1, 0),
+		SameSite: http.SameSiteStrictMode,
+	})
+
+	c, err := r.Cookie("session_token")
+	if err != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	username, err := Engine.UDb.RevokeToken(c.Value, uuid.New().String())
+	if username != "" {
+		MainHub.RemoveUser(username)
+	}
+	if err != nil {
+		http.Error(w, "could not revoke session", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func authHelper(w http.ResponseWriter, r *http.Request) (username string, usertype int, token string, err error) {
 	c, err := r.Cookie("session_token")
 	if err != nil {

@@ -16,6 +16,7 @@ func main() {
 
 	http.HandleFunc("/api/socket", core.SocketAPI)
 	http.HandleFunc("/api/auth", core.AuthCheck)
+	http.HandleFunc("/api/logout", core.AuthLogout)
 	http.HandleFunc("/api/stream/", core.StreamFile)
 	http.HandleFunc("/api/torrent/", core.TorrentServe)
 	http.Handle("/", web.FrontEndHandler)

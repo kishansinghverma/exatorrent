@@ -471,7 +471,13 @@ export let SocketHandler = (event: MessageEvent) => {
   }
 };
 
-export let SignOut = () => {
+export let SignOut = async () => {
+  try {
+    await fetch('/api/logout', { method: 'POST' });
+  } catch (err) {
+    console.error('Sign out request failed', err);
+  }
+  socket?.close();
   localStorage.removeItem('exausername');
   localStorage.removeItem('exapassword');
   localStorage.removeItem('exasession');
@@ -481,6 +487,8 @@ export let SignOut = () => {
   document.cookie.split(';').forEach((c) => {
     document.cookie = c.replace(/^ +/, '').replace(/=.*/, '=;expires=' + new Date().toUTCString() + ';path=/;SameSite=Lax;');
   });
+  isSignedIn.set(false);
+  isAdmin.set(false);
   isDisConnected.set(false);
   slocation.goto('/signin');
 };

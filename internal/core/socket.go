@@ -164,12 +164,12 @@ func wshandler(uc *UserConn, req *ConReq) {
 				_ = uc.SendMsg("resp", "error", "Error Removing User from Database")
 				return
 			}
+			MainHub.RemoveUser(req.Data1)
 			err = Engine.TUDb.RemoveAll(req.Data1)
 			if err != nil {
 				_ = uc.SendMsg("resp", "error", "Error Deleting User Records from Database")
 				return
 			}
-			MainHub.RemoveUser(req.Data1)
 			_ = uc.SendMsg("resp", "success", req.Data1+" User Removed")
 			Info.Println("User ", req.Data1, " is removed by ", uc.Username)
 			return
@@ -230,13 +230,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			err := Engine.UDb.UpdatePw(req.Data1, req.Data2)
 			if err != nil {
 				_ = uc.SendMsg("resp", "error", err.Error())
-			}
-			MainHub.RemoveUser(req.Data1)
-			err = Engine.UDb.SetToken(req.Data1, uuid.New().String())
-			if err != nil {
-				_ = uc.SendMsg("resp", "error", err.Error())
+				return
 			}
 			_ = uc.SendMsg("resp", "success", "Password of "+req.Data1+" updated")
+			MainHub.RemoveUser(req.Data1)
 			return
 		case "revoketoken":
 			defer func() {
@@ -250,12 +247,13 @@ func wshandler(uc *UserConn, req *ConReq) {
 				_ = uc.SendMsg("resp", "error", "request error")
 				return
 			}
-			MainHub.RemoveUser(req.Data1)
 			err := Engine.UDb.SetToken(req.Data1, uuid.New().String())
 			if err != nil {
 				_ = uc.SendMsg("resp", "error", err.Error())
+				return
 			}
 			_ = uc.SendMsg("resp", "success", "revoked token of "+req.Data1)
+			MainHub.RemoveUser(req.Data1)
 			return
 		case "changeusertype":
 			Info.Println(uc.Username, "has requested to change usertype of ", req.Data1, " to ", req.Data2)
@@ -269,11 +267,12 @@ func wshandler(uc *UserConn, req *ConReq) {
 				Warn.Println("Usertype change request of ", uc.Username, " failed")
 				return
 			}
-			MainHub.RemoveUser(req.Data1)
 			err := Engine.UDb.ChangeType(req.Data1, req.Data2)
 			if err != nil {
 				_ = uc.SendMsg("resp", "error", err.Error())
+				return
 			}
+			MainHub.RemoveUser(req.Data1)
 			_ = uc.SendMsg("resp", "success", "changed usertype of "+req.Data1+" to "+req.Data2)
 			Info.Println(uc.Username, "has changed usertype of ", req.Data1, " to ", req.Data2)
 			return
@@ -922,7 +921,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 		err := Engine.UDb.UpdatePw(uc.Username, req.Data1)
 		if err != nil {
 			_ = uc.SendMsg("resp", "error", err.Error())
+			return
 		}
+		_ = uc.SendMsg("resp", "success", "Password updated")
+		MainHub.RemoveUser(uc.Username)
 		return
 	case "stopstream":
 		uc.StopStream()
