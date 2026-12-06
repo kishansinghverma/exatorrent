@@ -60,7 +60,18 @@ func TorrentServe(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	preventActiveContent(w, r.URL.Path)
 	http.StripPrefix("/api/torrent/", http.FileServer(http.Dir(Dirconfig.TrntDir))).ServeHTTP(w, r)
+}
+
+func preventActiveContent(w http.ResponseWriter, filename string) {
+	switch strings.ToLower(path.Ext(filename)) {
+	case ".html", ".htm", ".shtml", ".xhtml", ".svg", ".xml", ".xsl", ".xslt", ".js", ".mjs", ".cjs", ".wasm", ".webmanifest":
+		w.Header().Set("Content-Disposition", "attachment")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	}
 }
 
 func StreamFile(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +128,7 @@ func StreamFile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "404 Not Found", http.StatusNotFound)
 		return
 	}
+	preventActiveContent(w, reqpath)
 	filereader := f.NewReader()
 	defer filereader.Close()
 	filereader.SetReadahead(48 << 20)
