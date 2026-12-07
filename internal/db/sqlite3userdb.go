@@ -46,7 +46,7 @@ func (db *Sqlite3UserDb) Add(Username string, Password string, UserType int) (er
 			err = fmt.Errorf("uuid error") // uuid may panic
 		}
 	}()
-	if len(Username) <= 5 || len(Password) <= 5 {
+	if len(Username) <= 5 || !IsValidPasswordLength(Password) {
 		return fmt.Errorf("username or password size too small")
 	}
 	bytes, err := bcrypt.GenerateFromPassword([]byte(Password), 10)
@@ -67,7 +67,7 @@ func (db *Sqlite3UserDb) Delete(Username string) (err error) {
 }
 
 func (db *Sqlite3UserDb) UpdatePw(Username string, Password string) (err error) {
-	if len(Password) < 5 {
+	if !IsValidPasswordLength(Password) {
 		return fmt.Errorf("username or password size too small")
 	}
 	bytes, err := bcrypt.GenerateFromPassword([]byte(Password), 10)
@@ -126,6 +126,9 @@ func (db *Sqlite3UserDb) GetUsers() (ret []*User) {
 }
 
 func (db *Sqlite3UserDb) Validate(Username string, Password string) (ut int, ret bool) {
+	if !IsValidPasswordLength(Password) {
+		return -1, false
+	}
 	var pw string
 	var exists bool
 	var serr error

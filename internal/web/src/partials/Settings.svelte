@@ -9,7 +9,9 @@
     engconfig,
     fileSize,
     diskstats,
-    nooftrackersintrackerdb
+    nooftrackersintrackerdb,
+    isPasswordLengthValid,
+    minPasswordLength
   } from './core';
   import slocation from 'slocation';
   import { toast } from 'svelte-sonner';
@@ -37,8 +39,8 @@
   let srno: string;
 
   let changepw = () => {
-    if (newpassword.length < 5) {
-      toast.error('Size of New Password must be more than 5');
+    if (!isPasswordLengthValid(newpassword)) {
+      toast.error(`Password must be at least ${minPasswordLength} characters`);
       return;
     }
     Send({
@@ -93,54 +95,56 @@
   };
 </script>
 
-<div class="mx-auto max-w-xl">
+<div class="mx-auto max-w-3xl">
   <div
-    class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+    class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
       <div class="w-0 flex-1 flex items-center">
-        <p class="mx-1 font-medium  truncate">
-          User Settings
+        <p class="mx-1 font-semibold truncate">
+          Account
           {#if localStorage.getItem('exausertype') === 'admin'} <span
-            class="text-xs font-semibold inline-block py-1 px-2  rounded-md text-neutral-300 bg-zinc-700 ml-3 last:mr-0 mr-1">admin</span>{/if}
+            class="text-xs font-semibold inline-block py-1 px-2 rounded-xl text-slate-600 bg-slate-100 ml-3 last:mr-0 mr-1">admin</span>{/if}
         </p>
       </div>
     </div>
 
     <div class="flex flex-col">
-      <div class="flex bg-neutral-800 rounded-md my-2 appearance-none border border-neutral-800 w-full">
+      <div class="input-group my-2">
         {#if editmode === false}
-          <input id="username" name="username" type="text"
-                 class=" bg-neutral-800 appearance-none rounded-md w-full flex-grow px-3 py-2  border-none placeholder-neutral-500 text-neutral-100  focus:outline-none"
+          <input id="settings-username" name="username" type="text" aria-label="Username"
+                 class="bg-slate-100 appearance-none rounded-xl w-full flex-grow px-3 py-2 border-none placeholder-slate-500 text-slate-900 focus:outline-none min-w-0"
                  placeholder={localStorage.getItem('exausername')} disabled />
           <button
             type="button"
+            aria-label="Change password"
             class="focus:outline-none"
             on:click={() => {
               editmode = true;
             }}>
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-neutral-400 my-2 mx-2 flex-grow" fill="none"
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-slate-500 my-2 mx-2 flex-grow min-w-0" fill="none"
                  viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                     d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
             </svg>
           </button>
         {:else if editmode === true}
-          <input id="password" name="password" type="text"
-                 class=" bg-neutral-800 appearance-none rounded-md w-full flex-grow px-3 py-2  border-none placeholder-neutral-500 text-neutral-200  focus:outline-none"
+          <input id="password" name="password" type="password" autocomplete="new-password" aria-label="New password"
+                 class="bg-slate-100 appearance-none rounded-xl w-full flex-grow px-3 py-2 border-none placeholder-slate-500 text-slate-700 focus:outline-none min-w-0"
                  placeholder="Enter New Password" bind:value={newpassword} />
           <button
             type="button"
+            aria-label="Cancel password change"
             class="focus:outline-none"
             on:click={() => {
               editmode = false;
             }}>
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-red-400 my-2 mx-2 flex-grow" fill="none"
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-rose-700 my-2 mx-2 flex-grow min-w-0" fill="none"
                  viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
-          <button type="button" class="focus:outline-none" on:click={changepw}>
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-green-400 my-2 mx-2 flex-grow" fill="none"
+          <button type="button" aria-label="Save password" class="focus:outline-none" on:click={changepw}>
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-emerald-700 my-2 mx-2 flex-grow min-w-0" fill="none"
                  viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
             </svg>
@@ -148,30 +152,30 @@
         {/if}
       </div>
       <div
-        class="grid grid-flow-col grid-cols-4 pr-2 bg-neutral-800 rounded-md my-2 appearance-none border border-neutral-800 w-full">
-        <div
-          class=" bg-neutral-800  col-span-3 appearance-none rounded-md w-full flex-grow px-3 py-2  border-none  text-neutral-300  focus:outline-none">
-          Don't Start Torrents on Add
-        </div>
+        class="toggle-row">
+        <label for="dont-start-toggle"
+          class="bg-slate-100 col-span-3 appearance-none rounded-xl w-full flex-grow px-3 py-2 border-none text-slate-600 min-w-0">
+          Add new torrents paused
+        </label>
         <div class="flex items-center justify-end w-full my-2 mr-2">
-          <label for="dontstarttoggle" class="flex items-center cursor-pointer">
+          <label for="dont-start-toggle" class="flex items-center cursor-pointer">
             <div class="relative">
-              <input type="checkbox" class="rounded text-indigo-700 bg-neutral-800 form-checkbox" bind:checked={ds} />
+              <input id="dont-start-toggle" type="checkbox" class="rounded text-teal-700 bg-slate-100 form-checkbox" bind:checked={ds} />
             </div>
           </label>
         </div>
       </div>
       {#if $isAdmin === true}
         <div
-          class="grid grid-flow-col grid-cols-4 pr-2 bg-neutral-800 my-2 appearance-none border border-neutral-800 w-full rounded-md">
-          <div
-            class=" bg-neutral-800  col-span-3 appearance-none  w-full flex-grow px-3 py-2  border-none  text-neutral-300  focus:outline-none">
+          class="toggle-row">
+          <label for="admin-mode-toggle"
+            class="bg-slate-100 col-span-3 appearance-none w-full flex-grow px-3 py-2 border-none text-slate-600 min-w-0">
             Admin Mode
-          </div>
+          </label>
           <div class="flex items-center justify-end w-full my-2 mr-2">
-            <label for="dontstarttoggle" class="flex items-center cursor-pointer">
+            <label for="admin-mode-toggle" class="flex items-center cursor-pointer">
               <div class="relative">
-                <input type="checkbox" class="rounded text-indigo-700 bg-neutral-800 form-checkbox"
+                <input id="admin-mode-toggle" type="checkbox" class="rounded text-teal-700 bg-slate-100 form-checkbox"
                        bind:checked={$adminmode} />
               </div>
             </label>
@@ -182,18 +186,19 @@
   </div>
 </div>
 
-<div class="mx-auto max-w-xl">
+<div class="mx-auto max-w-3xl">
   <div
-    class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+    class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={diskusageaction}>
-        <p class="ml-3 font-medium  truncate">Disk Usage</p>
-      </div>
+        <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={diskstatsOpen} on:click={diskusageaction}>
+        <p class="ml-3 font-semibold truncate">Disk Usage</p>
+        </button>
 
       {#if diskstatsOpen === true}
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+          aria-label="Refresh Disk Usage"
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
           on:click={() => {
             Send({
               command: 'diskusage'
@@ -206,7 +211,7 @@
         </button>
       {/if}
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+      <button type="button" aria-label={`${diskstatsOpen ? 'Collapse' : 'Expand'} Disk Usage`} aria-expanded={diskstatsOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
               on:click={diskusageaction}>
         {#if diskstatsOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -237,18 +242,19 @@
 </div>
 
 {#if $isAdmin === true}
-  <div class="mx-auto max-w-xl">
+  <div class="mx-auto max-w-3xl">
     <div
-      class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+      class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
       <div class="flex items-center justify-between flex-wrap py-1 px-3">
-        <div class="w-0 flex-1 flex items-center" on:click={miscsettingsaction}>
-          <p class="ml-3 font-medium  truncate">Misc Settings</p>
-        </div>
+        <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={miscOpen} on:click={miscsettingsaction}>
+          <p class="ml-3 font-semibold truncate">Misc Settings</p>
+        </button>
 
         {#if miscOpen === true}
           <button
             type="button"
-            class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+            aria-label="Refresh Tracker Count"
+            class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
             on:click={() => {
               Send({
                 command: 'nooftrackersintrackerdb',
@@ -263,7 +269,7 @@
           </button>
         {/if}
 
-        <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+        <button type="button" aria-label={`${miscOpen ? 'Collapse' : 'Expand'} Misc Settings`} aria-expanded={miscOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
                 on:click={miscsettingsaction}>
           {#if miscOpen === true}
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
@@ -285,7 +291,7 @@
             Total Number of Trackers in TrackerDB: {$nooftrackersintrackerdb}
           </div>
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'deletetrackersintrackerdb',
@@ -295,7 +301,7 @@
             }}>Delete All Trackers in TrackerDB
           </button>
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'trackerdbrefresh',
@@ -304,7 +310,7 @@
             }}>Refresh TrackerDB
           </button>
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'stoponseedratio',
@@ -313,12 +319,13 @@
             }}>Seed Ratio Check
           </button>
           <div class="flex flex-col mt-1">
-            <input type="text" bind:value={trdelno} required
-                   class="m-1 bg-neutral-800 appearance-none rounded-md max-w-3xl px-3 py-2 border border-blue-800 placeholder-neutral-500 text-neutral-200  focus:outline-none sm:text-sm mx-1"
-                   placeholder="Delete these many trackers from TrackerDB" />
+            <label class="field-label" for="tracker-delete-count">Number of trackers to remove</label>
+            <input id="tracker-delete-count" type="text" inputmode="numeric" aria-label="Number of trackers to delete" bind:value={trdelno} required
+                   class="m-1 bg-slate-100 appearance-none rounded-xl max-w-3xl px-3 py-2 border border-slate-300 placeholder-slate-500 text-slate-700 focus:outline-none sm:text-sm mx-1"
+                   placeholder="For example, 10" />
             <button
               type="button"
-              class="m-1 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center noHL"
+              class="m-1 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center noHL control"
               on:click={() => {
                 Send({
                   command: 'deletetrackersintrackerdb',
@@ -330,12 +337,13 @@
             </button>
           </div>
           <div class="flex flex-col mt-3">
-            <input type="text" bind:value={srno} required
-                   class="mt-3 bg-neutral-800 appearance-none rounded-md max-w-3xl  px-3 py-2 border border-blue-800 placeholder-neutral-500 text-neutral-200  focus:outline-none sm:text-sm mx-1"
-                   placeholder="Stop Torrents on Reaching this Seedratio" />
+            <label class="field-label" for="seed-ratio-threshold">Seed ratio threshold</label>
+            <input id="seed-ratio-threshold" type="text" inputmode="decimal" aria-label="Seed ratio threshold" bind:value={srno} required
+                   class="mt-3 bg-slate-100 appearance-none rounded-xl max-w-3xl px-3 py-2 border border-slate-300 placeholder-slate-500 text-slate-700 focus:outline-none sm:text-sm mx-1"
+                   placeholder="For example, 2.0" />
             <button
               type="button"
-              class="m-1 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center noHL"
+              class="m-1 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center noHL control"
               on:click={() => {
                 Send({
                   command: 'stoponseedratio',
@@ -351,18 +359,19 @@
     </div>
   </div>
 
-  <div class="mx-auto max-w-xl ">
+  <div class="mx-auto max-w-3xl">
     <div
-      class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+      class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
       <div class="flex items-center justify-between flex-wrap py-1 px-3">
-        <div class="w-0 flex-1 flex items-center" on:click={enginesettingsOpen}>
-          <p class="ml-3 font-medium  truncate">Engine Settings</p>
-        </div>
+        <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={engsettingsOpen} on:click={enginesettingsOpen}>
+          <p class="ml-3 font-semibold truncate">Engine Settings</p>
+        </button>
 
         {#if engsettingsOpen === true}
           <button
-            class="bg-indigo-700 text-white p-2 rounded-md focus:outline-none flex-shrink-0 mx-1"
+            class="bg-teal-700 p-2 rounded-xl focus:outline-none flex-shrink-0 mx-1 text-white primary-button"
             type="button"
+            aria-label="Update Engine Settings"
             on:click={() => {
               if (engsettingsstring?.length === 0) {
                 toast.error('Empty Config!');
@@ -378,7 +387,8 @@
           </button>
           <button
             type="button"
-            class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+            aria-label="Load Engine Settings"
+            class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
             on:click={() => {
               Send({
                 command: 'getconfig',
@@ -393,7 +403,7 @@
           </button>
         {/if}
 
-        <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+        <button type="button" aria-label={`${engsettingsOpen ? 'Collapse' : 'Expand'} Engine Settings`} aria-expanded={engsettingsOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
                 on:click={enginesettingsOpen}>
           {#if engsettingsOpen === true}
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
@@ -412,18 +422,19 @@
       <div class="flex flex-col gap-1">
         {#if engsettingsOpen === true && $engconfig != null}
           <textarea
-            class="form-textarea bg-neutral-900 border-1 border-blue-800 max-w-3xl text-white resize-y appearance-none h-screen rounded-md"
-            bind:value={engsettingsstring} />
+            aria-label="Engine settings JSON"
+            class="form-textarea bg-slate-50 border-1 border-slate-300 max-w-3xl text-slate-900 resize-y appearance-none min-h-64 rounded-xl"
+            bind:value={engsettingsstring}></textarea>
         {/if}
       </div>
     </div>
   </div>
 {/if}
 
-<div class="mx-auto max-w-xl flex items-center mt-2">
+<div class="mx-auto max-w-3xl flex items-center mt-2">
   <button
     type="button"
-    class="w-full my-2 mx-3 flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-black focus:outline-none"
+    class="w-full my-2 flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-xl text-slate-900 bg-white focus:outline-none"
     on:click={() => {
       slocation.goto('/about');
     }}>About exatorrent

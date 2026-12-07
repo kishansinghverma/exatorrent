@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { Send, adminmode, torrentstats, isAdmin, usersfortorrent, torctime, torrentinfo, fileSize, fsdirinfo, torrentfiles, fileviewpath, fileviewinfohash, istrntlocked } from './core';
+  import { Send, adminmode, torrentstats, isAdmin, usersfortorrent, torctime, torrentinfo, fileSize, fsdirinfo, torrentfiles, fileviewpath, fileviewinfohash, istrntlocked, encodePathSegments } from './core';
   import slocation from 'slocation';
   import TorrentCard from './TorrentCard.svelte';
   import type { DlObject } from './core';
@@ -115,12 +115,12 @@
   <title>{$torrentinfo?.name} ({$torrentinfo?.infohash})</title>
 </svelte:head>
 
-<div class="mx-auto max-w-3xl ">
+<div class="mx-auto max-w-3xl">
   <TorrentCard state={$torrentinfo?.state} name={$torrentinfo?.name} infohash={$torrentinfo?.infohash} bytescompleted={$torrentinfo?.bytescompleted} bytesmissing={$torrentinfo?.bytesmissing} length={$torrentinfo?.length} seeding={$torrentinfo?.seeding} locked={$istrntlocked} isTorrentPage={true} />
 
-  <div class="bg-black grid grid-flow-col text-white rounded-lg m-3 p-2">
+  <div class="bg-white grid grid-flow-col text-slate-900 p-2 surface mb-4">
     {#if $adminmode === false}
-      <div class=" text-center">
+      <div class="text-center">
         <button
           type="button"
           on:click={() => {
@@ -133,45 +133,47 @@
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6" />
           </svg>
-          <p class="text-neutral-500 text-sm">Abandon</p>
+          <p class="text-slate-500 text-sm">Abandon</p>
         </button>
       </div>
     {/if}
 
-    <div class=" text-center">
-      <a href="/api/torrent/{infohash}/?dl=tar" target="_blank" rel="noopener noreferrer" download>
-        <button type="button">
+    <div class="text-center">
+      <a href="/api/torrent/{infohash}/?dl=tar" target="_blank" rel="noopener noreferrer" download class="archive-action">
+
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
           </svg>
-          <p class="text-neutral-500 text-sm">Tar</p>
-        </button>
+          <p class="text-slate-500 text-sm">Tar</p>
+
       </a>
     </div>
 
-    <div class=" text-center">
-      <a href="/api/torrent/{infohash}/?dl=zip" target="_blank" rel="noopener noreferrer" download>
-        <button type="button">
+    <div class="text-center">
+      <a href="/api/torrent/{infohash}/?dl=zip" target="_blank" rel="noopener noreferrer" download class="archive-action">
+
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" viewBox="0 0 20 20" fill="currentColor">
             <path d="M4 3a2 2 0 100 4h12a2 2 0 100-4H4z" />
             <path fill-rule="evenodd" d="M3 8h14v7a2 2 0 01-2 2H5a2 2 0 01-2-2V8zm5 3a1 1 0 011-1h2a1 1 0 110 2H9a1 1 0 01-1-1z" clip-rule="evenodd" />
           </svg>
-          <p class="text-neutral-500 text-sm">Zip</p>
-        </button>
+          <p class="text-slate-500 text-sm">Zip</p>
+
       </a>
     </div>
   </div>
 
   {#if $torrentinfo?.state === 'active' || $torrentinfo?.state === 'inactive'}
-    <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus:appearance-none active:appearance-none focus-within:appearance-none focus:bg-black noHL">
+    <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none focus:appearance-none active:appearance-none focus-within:appearance-none noHL surface section-card mb-4">
       <div class="flex items-center justify-between flex-wrap py-1 px-3">
-        <div class="w-0 flex-1 flex items-center" on:click={fileProgressaction}>
-          <p class="ml-3 font-medium  truncate">File Progress</p>
-        </div>
+        <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={fileProgressOpen} on:click={fileProgressaction}>
+          <p class="ml-3 font-semibold truncate">File Progress</p>
+        </button>
 
         {#if fileProgressOpen === true}
-          <div
-            class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 noHL"
+          <button
+            type="button"
+            aria-label="Refresh File Progress"
+            class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 noHL control"
             on:click={() => {
               Send({
                 command: 'gettorrentfiles',
@@ -181,10 +183,10 @@
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
-          </div>
+          </button>
         {/if}
 
-        <div class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL" on:click={fileProgressaction}>
+        <button type="button" aria-label={`${fileProgressOpen ? 'Collapse' : 'Expand'} File Progress`} aria-expanded={fileProgressOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control" on:click={fileProgressaction}>
           {#if fileProgressOpen === true}
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -194,29 +196,32 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
             </svg>
           {/if}
-        </div>
+        </button>
       </div>
 
       <div class="flex flex-col">
         {#if fileProgressOpen === true}
           {#each $torrentfiles as file (file.path)}
-            <div class="text-neutral-200 bg-zinc-900 px-3 py-3 rounded-md w-full my-1">
-              <div class="flex items-center justify-between flex-wrap py-1">
-                <div
-                  class="w-0 flex-1 flex"
+            <div class="text-slate-700 bg-slate-100 px-3 py-3 rounded-xl w-full my-1">
+              <div class="file-progress-row">
+                <button
+                  type="button"
+                  class="w-0 flex-1 flex text-left"
                   on:click={() => {
                     fileviewpath.set(file?.path);
                     fileviewinfohash.set(infohash);
                     slocation.goto('/file');
                   }}>
-                  <p class="font-medium  truncate">
+                  <p class="font-semibold truncate">
                     {file?.displaypath}
                   </p>
-                </div>
+                </button>
 
                 {#if file?.priority === 1}
-                  <div
-                    class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+                  <button
+                    type="button"
+                    aria-label={`Pause ${file.displaypath}`}
+                    class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
                     on:click={() => {
                       Send({
                         command: 'stopfile',
@@ -236,10 +241,12 @@
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
-                  </div>
+                  </button>
                 {:else if file?.priority === 0}
-                  <div
-                    class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+                  <button
+                    type="button"
+                    aria-label={`Start ${file.displaypath}`}
+                    class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
                     on:click={() => {
                       Send({
                         command: 'startfile',
@@ -260,22 +267,22 @@
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
-                  </div>
+                  </button>
                 {/if}
 
                 <a
-                  href={`/api/stream/${infohash}/${file.path.split('/').map(encodeURIComponent).join('/')}`}
+                  href={`/api/stream/${infohash}/${encodePathSegments(file.path)}`}
                   download
                   aria-label={`Download ${file.displaypath}`}
                   title="Download file"
-                  class="-mr-1 flex items-center p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 ml-2 noHL">
+                  class="-mr-1 flex items-center p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 ml-2 noHL control">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v3h14v-3" />
                   </svg>
                 </a>
               </div>
 
-              <ProgStat bytescompleted={file?.bytescompleted} length={file?.length} offset={file?.offset} />
+              <ProgStat bytescompleted={file?.bytescompleted} length={file?.length} />
             </div>
           {/each}
         {/if}
@@ -283,16 +290,17 @@
     </div>
   {/if}
 
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={browseFilesaction}>
-        <p class="ml-3 font-medium  truncate">Browse Files</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={browseFilesOpen} on:click={browseFilesaction}>
+        <p class="ml-3 font-semibold truncate">Browse Files</p>
+      </button>
 
       {#if browseFilesOpen === true}
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+          aria-label="Refresh Browse Files"
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
           on:click={() => {
             Send({
               command: 'getfsdirinfo',
@@ -305,7 +313,7 @@
         </button>
       {/if}
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={browseFilesaction}>
+      <button type="button" aria-label={`${browseFilesOpen ? 'Collapse' : 'Expand'} Browse Files`} aria-expanded={browseFilesOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={browseFilesaction}>
         {#if browseFilesOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -321,10 +329,12 @@
     <div class="flex flex-col">
       {#if browseFilesOpen === true}
         {#each $fsdirinfo as file (file.path)}
-          <div class="text-neutral-200 bg-neutral-900 px-3 py-3 rounded-md w-full my-1">
-            <div class="flex flex-col  justify-between flex-wrap py-1">
-              <div
-                class="w-full"
+          <div class="text-slate-700 bg-slate-50 px-3 py-3 rounded-xl w-full my-1">
+            <div class="flex flex-col justify-between flex-wrap py-1">
+              <button
+                type="button"
+                aria-label={`Open ${file?.name}`}
+                class="w-full text-left"
                 on:click={() => {
                   if (file?.isdir === true) {
                     Send({
@@ -341,37 +351,34 @@
                 <p class="font-medium break-all text-left">
                   {file?.name}
                 </p>
-              </div>
+              </button>
 
               <div class="grid grid-flow-col">
-                <p class="py-2 font-extralight break-all">
+                <p class="py-2 font-normal break-all">
                   {#if file?.isdir === false}{fileSize(file?.size)}{:else}Directory{/if}
                 </p>
 
                 <div class="flex flex-row justify-end gap-1 flex-wrap py-1">
                   {#if file?.isdir === true}
-                    <a href="/api/torrent/{infohash}/{file?.path}/?dl=zip" target="_blank" rel="noopener noreferrer" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL" download>
-                      <button type="button">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" viewBox="0 0 20 20" fill="currentColor">
+                    <a href="/api/torrent/{infohash}/{encodePathSegments(file?.path ?? '')}/?dl=zip" target="_blank" rel="noopener noreferrer" aria-label={`Download ${file?.name} as ZIP`} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control" download>
+                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" viewBox="0 0 20 20" fill="currentColor">
                           <path d="M4 3a2 2 0 100 4h12a2 2 0 100-4H4z" />
                           <path fill-rule="evenodd" d="M3 8h14v7a2 2 0 01-2 2H5a2 2 0 01-2-2V8zm5 3a1 1 0 011-1h2a1 1 0 110 2H9a1 1 0 01-1-1z" clip-rule="evenodd" />
                         </svg>
-                      </button>
                     </a>
 
-                    <a href="/api/torrent/{infohash}/{file?.path}/?dl=tar" target="_blank" rel="noopener noreferrer" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL" download>
-                      <button type="button">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <a href="/api/torrent/{infohash}/{encodePathSegments(file?.path ?? '')}/?dl=tar" target="_blank" rel="noopener noreferrer" aria-label={`Download ${file?.name} as TAR`} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control" download>
+                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
                         </svg>
-                      </button>
                     </a>
                   {/if}
 
                   {#if $torrentinfo?.state === 'removed'}
                     <button
                       type="button"
-                      class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL"
+                      aria-label={`Delete ${file?.name}`}
+                      class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control"
                       on:click={() => {
                         Send({
                           command: 'deletefilepath',
@@ -397,16 +404,17 @@
   </div>
 
   {#if $torrentinfo?.state === 'active' || $torrentinfo?.state === 'inactive' || $torrentinfo?.state === 'loading'}
-    <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+    <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
       <div class="flex items-center justify-between flex-wrap py-1 px-3">
-        <div class="w-0 flex-1 flex items-center" on:click={trntStatsaction}>
-          <p class="ml-3 font-medium  truncate">Stats</p>
-        </div>
+        <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={trntStatsOpen} on:click={trntStatsaction}>
+          <p class="ml-3 font-semibold truncate">Stats</p>
+        </button>
 
         {#if trntStatsOpen === true}
           <button
             type="button"
-            class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+            aria-label="Refresh Torrent Stats"
+            class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
             on:click={() => {
               Send({
                 command: 'gettorrentstats',
@@ -419,7 +427,7 @@
           </button>
         {/if}
 
-        <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={trntStatsaction}>
+        <button type="button" aria-label={`${trntStatsOpen ? 'Collapse' : 'Expand'} Stats`} aria-expanded={trntStatsOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={trntStatsaction}>
           {#if trntStatsOpen === true}
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -498,16 +506,17 @@
   {/if}
 
   {#if $isAdmin === true}
-    <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+    <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
       <div class="flex items-center justify-between flex-wrap py-1 px-3">
-        <div class="w-0 flex-1 flex items-center" on:click={uwottaction}>
-          <p class="ml-3 font-medium  truncate">Users who Own this Torrent</p>
-        </div>
+        <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={trntUsersOpen} on:click={uwottaction}>
+          <p class="ml-3 font-semibold truncate">Users who Own this Torrent</p>
+        </button>
 
         {#if trntUsersOpen === true}
           <button
             type="button"
-            class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+            aria-label="Refresh Torrent Owners"
+            class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
             on:click={() => {
               Send({
                 command: 'listusersfortorrent',
@@ -521,7 +530,7 @@
           </button>
         {/if}
 
-        <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={uwottaction}>
+        <button type="button" aria-label={`${trntUsersOpen ? 'Collapse' : 'Expand'} Torrent Owners`} aria-expanded={trntUsersOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={uwottaction}>
           {#if trntUsersOpen === true}
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -537,16 +546,18 @@
       <div class="flex flex-col">
         {#if trntUsersOpen === true}
           {#each $usersfortorrent as eachuser (eachuser)}
-            <div class="text-neutral-200 bg-zinc-900 px-3 py-3 rounded-md w-full my-1">
+            <div class="text-slate-700 bg-slate-100 px-3 py-3 rounded-xl w-full my-1">
               <div class="flex items-center justify-between flex-wrap py-1">
                 <div class="w-0 flex-1 flex">
-                  <p class="font-medium  break-all">
+                  <p class="font-medium break-all">
                     {eachuser}
                   </p>
                 </div>
 
-                <div
-                  class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+                <button
+                  type="button"
+                  aria-label={`Remove ${eachuser} from this torrent`}
+                  class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
                   on:click={() => {
                     Send({
                       command: 'abandontorrent',
@@ -558,7 +569,7 @@
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                   </svg>
-                </div>
+                </button>
               </div>
             </div>
           {/each}
@@ -567,15 +578,17 @@
     </div>
   {/if}
 
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus:appearance-none active:appearance-none focus-within:appearance-none focus:bg-black noHL">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none focus:appearance-none active:appearance-none focus-within:appearance-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={miscaction}>
-        <p class="ml-3 font-medium  truncate">Misc</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={miscOpen} on:click={miscaction}>
+        <p class="ml-3 font-semibold truncate">Misc</p>
+      </button>
 
       {#if miscOpen === true}
-        <div
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 noHL"
+        <button
+          type="button"
+          aria-label="Refresh Torrent Information"
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 noHL control"
           on:click={() => {
             Send({
               command: 'gettorrentinfostat',
@@ -585,10 +598,10 @@
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
-        </div>
+        </button>
       {/if}
 
-      <div class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL" on:click={miscaction}>
+      <button type="button" aria-label={`${miscOpen ? 'Collapse' : 'Expand'} Misc`} aria-expanded={miscOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control" on:click={miscaction}>
         {#if miscOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -598,7 +611,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
           </svg>
         {/if}
-      </div>
+      </button>
     </div>
 
     <div class="flex flex-col">
@@ -610,17 +623,12 @@
           <div class="m-1 p-1 break-all text-center">
             {#if $torrentinfo?.state === 'active'}Started At {$torctime.startedat}{/if}
           </div>
-          <label class="appearance-none">
-            <div class="text-neutral-200 flex m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center">
-              <svg xmlns="http://www.w3.org/2000/svg" class="text-neutral-400 h-6 w-6 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-              </svg>
-              Add Trackers (List)
-            </div>
-            <input accept=".txt" bind:this={trckrfileinput} on:change={(e) => readtracker(e)} id="torrentfile" name="torrentfile" type="file" class="hidden" />
-          </label>
+          <div class="m-2">
+            <label class="field-label" for="tracker-file">Add trackers from a text file</label>
+            <input accept=".txt" bind:this={trckrfileinput} on:change={(e) => readtracker(e)} id="tracker-file" name="tracker-file" type="file" class="file-upload" />
+          </div>
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'gettorrentmetainfo',
@@ -630,7 +638,7 @@
         {/if}
         {#if $isAdmin === true && $adminmode === true}
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'changedataload',
@@ -641,7 +649,7 @@
               });
             }}>Allow Data Upload</button>
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'changedataload',
@@ -652,7 +660,7 @@
               });
             }}>Disallow Data Upload</button>
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'changedataload',
@@ -663,7 +671,7 @@
               });
             }}>Allow Data Download</button>
           <button
-            class="m-2 bg-zinc-800 py-3 max-w-3xl rounded-md justify-center"
+            class="m-2 bg-slate-100 py-3 max-w-3xl rounded-xl justify-center control"
             on:click={() => {
               Send({
                 command: 'changedataload',

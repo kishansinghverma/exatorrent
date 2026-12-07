@@ -43,6 +43,11 @@ var (
 	Configmu sync.Mutex
 )
 
+const (
+	defaultTrackerRefreshMinutes = 60
+	maxTrackerRefreshMinutes     = int64((1<<63 - 1) / int64(time.Minute))
+)
+
 type TorConfig struct {
 	ListenHost                        *string
 	ListenPort                        *int
@@ -398,8 +403,8 @@ func (ec *EngConfig) GetOCU() (ret string) {
 func (ec *EngConfig) GetTR() (ret int64) {
 	Configmu.Lock()
 	ret = ec.TrackerRefresh
-	if ret < 0 {
-		ret = 0
+	if ret <= 0 || ret > maxTrackerRefreshMinutes {
+		ret = defaultTrackerRefreshMinutes
 	}
 	Configmu.Unlock()
 	return
@@ -483,8 +488,8 @@ func (ec *EngConfig) WriteConfig() (err error) {
 }
 
 func (ec *EngConfig) Validate() error {
-	if ec.TrackerRefresh <= 0 {
-		return fmt.Errorf("tracker refresh interval must be greater than zero")
+	if ec.TrackerRefresh <= 0 || ec.TrackerRefresh > maxTrackerRefreshMinutes {
+		return fmt.Errorf("tracker refresh interval must be between 1 and %d minutes", maxTrackerRefreshMinutes)
 	}
 	if ec.GlobalSeedRatio < 0 || math.IsNaN(ec.GlobalSeedRatio) || math.IsInf(ec.GlobalSeedRatio, 0) {
 		return fmt.Errorf("global seed ratio must be a finite, non-negative number")

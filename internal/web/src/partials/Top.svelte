@@ -1,13 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { socket, Connect } from './core';
+  import { socket, Connect, Disconnect, isAdmin } from './core';
   import slocation from 'slocation';
-
-  function closeSocket() {
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.close();
-    }
-  }
 
   onMount(() => {
     if (socket == null || socket == undefined || socket?.readyState === WebSocket.CLOSED) {
@@ -18,47 +12,31 @@
   });
 </script>
 
-<nav class="max-w-xl mx-auto">
-  <div class="flex justify-between h-16">
-    {#if $slocation.pathname !== '/'}
-      <button
-        class="flex-shrink-0 focus:outline-none  bg-neutral-800 m-2 px-3 rounded-md"
-        on:click={() => {
-          history.length > 2 ? history.back() : slocation.goto('/');
-        }}>
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-neutral-200" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-        </svg>
+<header class="app-header">
+  <div class="header-inner">
+    <div class="header-top">
+      <button type="button" class="brand" aria-label="exatorrent home" on:click={() => slocation.goto('/')}>
+        <span class="brand-mark" aria-hidden="true"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" /></svg></span>
+        exatorrent
       </button>
-    {:else}
-      <button
-        class="flex-shrink-0 focus:outline-none  bg-neutral-800 m-2 px-3 rounded-md"
-        on:click={() => {
-          slocation.goto('/notifications');
-        }}>
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-neutral-200" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-        </svg>
-      </button>
-    {/if}
-
-    <button
-      class="flex items-center focus:outline-none p-5 noHL"
-      title="exatorrent"
-      on:click={() => {
-        if ($slocation.pathname === '/') {
-          slocation.goto('/about');
-        } else {
-          slocation.goto('/');
-        }
-      }}>
-      <p class="font-sans text-2xl text-neutral-200">exatorrent</p>
-    </button>
-
-    <button class="flex-shrink-0 focus:outline-none  bg-neutral-800 m-2 px-3 rounded-md" on:click={closeSocket} title="Disconnect">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-neutral-200" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.636 18.364a9 9 0 010-12.728m12.728 0a9 9 0 010 12.728m-9.9-2.829a5 5 0 010-7.07m7.072 0a5 5 0 010 7.07M13 12a1 1 0 11-2 0 1 1 0 012 0z" />
-      </svg>
-    </button>
+      <div class="header-actions">
+        {#if $slocation.pathname !== '/'}
+          <button type="button" class="control" aria-label="Go back" on:click={() => history.length > 2 ? history.back() : slocation.goto('/')}>
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7 7-7M3 12h18" /></svg>
+          </button>
+        {/if}
+        <button type="button" class="control" aria-label="Notifications" on:click={() => slocation.goto('/notifications')}>
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M18 8a6 6 0 00-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+        </button>
+        <button type="button" class="control" aria-label="Disconnect" title="Disconnect" on:click={Disconnect}>
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v9M6.3 5.7a8 8 0 1011.4 0" /></svg>
+        </button>
+      </div>
+    </div>
+    <nav class="header-nav" aria-label="Main navigation">
+      {#each [{path: '/', label: 'Overview'}, {path: '/torrents', label: 'Torrents'}, ...($isAdmin ? [{path: '/users', label: 'Users'}, {path: '/stats', label: 'System'}] : []), {path: '/settings', label: 'Settings'}] as item}
+        <button type="button" aria-current={$slocation.pathname === item.path ? 'page' : undefined} on:click={() => slocation.goto(item.path)}>{item.label}</button>
+      {/each}
+    </nav>
   </div>
-</nav>
+</header>

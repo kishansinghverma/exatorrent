@@ -12,6 +12,8 @@ Temporary setup created to run this checkout locally. Remove these items when fi
 - This session's Go build used the default caches: `/Users/kishansinghverma/go/pkg/mod` and `/Users/kishansinghverma/Library/Caches/go-build`. These may contain pre-existing data; inspect before cleanup and remove only entries added by this build.
 - npm cache: `/private/tmp/exatorrent-npm-cache`
 - Temporary frontend dependency installation: `/private/tmp/exatorrent-webdev`
+- Temporary UI review tools, scripts, and screenshots: `/private/tmp/exatorrent-ui-review` (Playwright Core and axe-core; uses the existing Google Chrome installation, no browser was installed).
+- Temporary accessibility build logs: `/private/tmp/exatorrent-a11y-*.log`.
 
 ## Local runtime state
 

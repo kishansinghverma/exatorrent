@@ -3,6 +3,9 @@ import type { Writable } from 'svelte/store';
 import slocation from 'slocation';
 import { toast } from 'svelte-sonner';
 
+export const minPasswordLength = 6;
+export const isPasswordLengthValid = (password: string) => Array.from(password).length >= minPasswordLength;
+
 export interface DlObject {
   infohash: string;
   name?: string;
@@ -112,10 +115,11 @@ interface DiskStats {
   usedPercent: number;
 }
 
-export let socket: WebSocket;
+export let socket: WebSocket | undefined;
 export const isSignedIn = writable(false);
-export const isDisConnected = writable(false);
-export const dontstart = writable('false');
+export const manuallyDisconnected = writable(localStorage.getItem('exadisconnected') === 'true');
+export const isDisConnected = writable(get(manuallyDisconnected));
+export const dontstart = writable(localStorage.getItem('dontstart') === 'true' ? 'true' : 'false');
 export const isAdmin = writable(false);
 export const downloadslist: Writable<{ has: boolean; data: DlObject[] }> = writable({
   has: false,
@@ -163,98 +167,145 @@ export const terrormsg: Writable<{ has: boolean; msg: string }> = writable({ has
 export const versionstr: Writable<string> = writable('');
 export const versionchecked: Writable<boolean> = writable(false);
 
-let curobj: Location;
+export const encodePathSegments = (filePath: string) => filePath.split('/').map(encodeURIComponent).join('/');
+
 let un = '';
 let pw = '';
-let firsttimecon = true;
+let connecting = false;
+let connectionAttempt = 0;
 
-let wonopenfn = () => {
-  firsttimecon = false;
-  isDisConnected.set(false);
-  localStorage.getItem('exausertype') === 'admin' ? isAdmin.set(true) : isAdmin.set(false);
-  curobj = get(slocation);
-  if (curobj?.pathname === '/signin') {
-    slocation.goto('/');
+const clearConnectionData = () => {
+  downloadslist.set({ has: false, data: [] });
+  torrentinfo.set({} as DlObject);
+  istrntlocked.set(false);
+  resplist.set({ has: false, data: [] });
+  torrentstats.set({} as TorrentStats);
+  torcstatus.set({});
+  machinfo.set({} as DevInfo);
+  machstats.set({} as DevStats);
+  fsdirinfo.set([]);
+  torrentfiles.set([]);
+  torrentfileinfo.set({} as TorrentFile);
+  usersfortorrent.set([]);
+  torrentsforuser.set([]);
+  userconnlist.set([]);
+  userlist.set([]);
+  engconfig.set({} as TorcSettings);
+  torctime.set({ addedat: '', startedat: '' });
+  diskstats.set({} as DiskStats);
+  hasMachinfo.set(false);
+  nooftrackersintrackerdb.set(0);
+  terrormsg.set({ has: true, msg: 'Disconnected' });
+
+  if (window.location.pathname !== '/file') {
+    fileviewpath.set('');
+    fileviewinfohash.set('');
+    fsfileinfo.set({} as FsFile);
   }
 };
 
-let wonclosefn = () => {
+const markDisconnected = () => {
+  isSignedIn.set(false);
   isDisConnected.set(true);
+  isAdmin.set(false);
+  adminmode.set(false);
+  clearConnectionData();
 };
 
-let werrorfn = () => {
-  if (firsttimecon === false && location.pathname !== '/signin') {
-    toast.error('Error Connecting');
-    return;
-  }
-  try {
-    fetch('/api/auth', {
-      method: 'POST',
-      body: JSON.stringify({ data1: un, data2: pw })
-    })
-      .then((res) => {
-        if (res.status >= 200 && res.status <= 299) {
-          return res.json();
-        } else {
-          toast.error('Error Authenticating');
-          throw new Error('Error Authenticating');
-        }
-      })
-      .then((res) => {
-        localStorage.setItem('exasession', res?.session);
-        localStorage.setItem('exausertype', res?.usertype);
-
-        if (!(localStorage.getItem('dontstart') == undefined)) {
-          localStorage.setItem('dontstart', 'false');
-        } else {
-          dontstart.set(localStorage.getItem('dontstart'));
-        }
-
-        socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/socket');
-        socket.onopen = wonopenfn;
-        socket.onmessage = SocketHandler;
-        socket.onclose = wonclosefn;
-        socket.onerror = werrorfn;
-        isSignedIn.set(true);
-      });
-  } catch (err) {
-    console.log(err);
-    SignOut();
-    return;
-  }
-};
-
-export let Connect = () => {
-  un = localStorage.getItem('exausername');
-  pw = localStorage.getItem('exapassword');
-
-  if (un != '' && un != undefined && un != null) {
-    if (pw != '' && pw != undefined && pw != null) {
-      console.log('Signing In');
-    } else {
-      slocation.goto('/signin');
-      return;
+const openSocket = () => {
+  const ws = new WebSocket((window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/api/socket');
+  socket = ws;
+  ws.onopen = () => {
+    if (socket !== ws) return;
+    connecting = false;
+    isSignedIn.set(true);
+    isDisConnected.set(false);
+    isAdmin.set(localStorage.getItem('exausertype') === 'admin');
+    adminmode.set(false);
+    if (window.location.pathname === '/signin') {
+      slocation.goto('/');
     }
-  } else {
+  };
+  ws.onmessage = (event) => {
+    if (socket === ws) SocketHandler(event);
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    connecting = false;
+    socket = undefined;
+    markDisconnected();
+  };
+  ws.onerror = () => {
+    if (socket !== ws) return;
+    connecting = false;
+    socket = undefined;
+    ws.close();
+    markDisconnected();
+    toast.error('Error Connecting');
+  };
+};
+
+export const Disconnect = () => {
+  localStorage.setItem('exadisconnected', 'true');
+  manuallyDisconnected.set(true);
+  connectionAttempt++;
+  connecting = false;
+  const currentSocket = socket;
+  socket = undefined;
+  currentSocket?.close();
+  markDisconnected();
+};
+
+export let Connect = async (explicit = false) => {
+  if (get(manuallyDisconnected) && !explicit) return;
+  if (explicit) {
+    localStorage.removeItem('exadisconnected');
+    manuallyDisconnected.set(false);
+  }
+  un = localStorage.getItem('exausername') ?? '';
+  pw = localStorage.getItem('exapassword') ?? '';
+
+  if (!un || !pw) {
     slocation.goto('/signin');
     return;
   }
+  console.log('Signing In');
 
-  if (!(un.length > 5) || !(pw.length > 5)) {
+  if (!(un.length > 5) || !isPasswordLengthValid(pw)) {
     toast.error('Invalid Credentials');
     return;
   }
 
-  if (socket != null || socket != undefined) {
-    socket?.close();
+  if (connecting) return;
+  connecting = true;
+  const attempt = ++connectionAttempt;
+  const previousSocket = socket;
+  socket = undefined;
+  previousSocket?.close();
+  markDisconnected();
+
+  try {
+    const response = await fetch('/api/auth', {
+      method: 'POST',
+      body: JSON.stringify({ data1: un, data2: pw })
+    });
+    if (!response.ok) throw new Error('Error Authenticating');
+
+    const auth = await response.json();
+    if (attempt !== connectionAttempt) return;
+    if (typeof auth?.session !== 'string' || typeof auth?.usertype !== 'string') {
+      throw new Error('Invalid authentication response');
+    }
+    localStorage.setItem('exasession', auth.session);
+    localStorage.setItem('exausertype', auth.usertype);
+    openSocket();
+  } catch (err) {
+    if (attempt === connectionAttempt) {
+      connecting = false;
+      markDisconnected();
+      toast.error(err instanceof Error ? err.message : 'Error Connecting');
+    }
   }
-
-  socket = new WebSocket((window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/api/socket');
-
-  socket.onopen = wonopenfn;
-  socket.onmessage = SocketHandler;
-  socket.onclose = wonclosefn;
-  socket.onerror = werrorfn;
 };
 
 export let SocketHandler = (event: MessageEvent) => {
@@ -472,25 +523,38 @@ export let SocketHandler = (event: MessageEvent) => {
 };
 
 export let SignOut = async () => {
-  try {
-    await fetch('/api/logout', { method: 'POST' });
-  } catch (err) {
-    console.error('Sign out request failed', err);
-  }
-  socket?.close();
+  connectionAttempt++;
+  connecting = false;
+  const currentSocket = socket;
+  socket = undefined;
+  currentSocket?.close();
+  const logoutRequest = fetch('/api/logout', { method: 'POST' });
   localStorage.removeItem('exausername');
   localStorage.removeItem('exapassword');
   localStorage.removeItem('exasession');
   localStorage.removeItem('exausertype');
-  localStorage.removeItem('dontstart');
+  localStorage.removeItem('exadisconnected');
+  manuallyDisconnected.set(false);
+  clearConnectionData();
+  fileviewpath.set('');
+  fileviewinfohash.set('');
+  fsfileinfo.set({} as FsFile);
   // Remove Cookies
   document.cookie.split(';').forEach((c) => {
     document.cookie = c.replace(/^ +/, '').replace(/=.*/, '=;expires=' + new Date().toUTCString() + ';path=/;SameSite=Lax;');
   });
   isSignedIn.set(false);
   isAdmin.set(false);
+  adminmode.set(false);
   isDisConnected.set(false);
   slocation.goto('/signin');
+  try {
+    const response = await logoutRequest;
+    if (!response.ok) throw new Error('Session revocation failed');
+  } catch (err) {
+    console.error('Sign out request failed', err);
+    toast.error('Signed out locally, but the server session could not be revoked.');
+  }
 };
 
 export let Send = (value: any) => {

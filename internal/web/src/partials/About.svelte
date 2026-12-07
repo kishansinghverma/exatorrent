@@ -10,14 +10,9 @@
     }
   });
 </script>
-
-<div class="mx-auto max-w-3xl text-neutral-200 mt-3">
-  <p class="text-center text-lg mb-1 text-blue-300">exatorrent is torrent client</p>
-  <p class="text-center mb-2 font-mono">License: GPLv3</p>
-  <p class="text-center mb-5 font-mono">Version: {$versionstr}</p>
-  <div class="flex justify-around">
-    <a href="https://github.com/varbhat/exatorrent" target="_blank" rel="noopener noreferrer">
-      <button type="button" class="my-2 mx-2 flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-zinc-700 no-HL font-mono focus:outline-none">Source</button>
-    </a>
-  </div>
-</div>
+<section class="surface max-w-3xl mx-auto p-6 sm:p-8">
+  <h2 class="text-xl font-semibold text-slate-900">Open source. Built for your files.</h2>
+  <p class="text-slate-600 mt-3 leading-relaxed">exatorrent is a torrent client you can use from your browser. Download, stream, and manage your files from one place.</p>
+  <dl class="about-details"><div><dt>Version</dt><dd>{$versionstr || 'Loading…'}</dd></div><div><dt>License</dt><dd>GPLv3</dd></div></dl>
+  <a class="control inline-flex px-5" href="https://github.com/varbhat/exatorrent" target="_blank" rel="noopener noreferrer">View source on GitHub <span aria-hidden="true" class="ml-2">↗</span></a>
+</section>

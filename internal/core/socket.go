@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/shirou/gopsutil/v3/disk"
+	"github.com/varbhat/exatorrent/internal/db"
 )
 
 var upgrader = websocket.Upgrader{
@@ -166,8 +167,8 @@ func wshandler(uc *UserConn, req *ConReq) {
 		case "deletetorrent":
 		//
 		case "adduser":
-			if !(len(req.Data1) > 5 || len(req.Data2) > 5) {
-				_ = uc.SendMsg("resp", "error", "length of username and password must be more than 5")
+			if len(req.Data1) <= 5 || !db.IsValidPasswordLength(req.Data2) {
+				_ = uc.SendMsg("resp", "error", "username must be more than 5 characters and password must be at least 6 characters")
 				return
 			}
 			var err error

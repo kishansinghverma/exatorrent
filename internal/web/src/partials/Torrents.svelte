@@ -25,15 +25,15 @@
   $: checam($adminmode);
 </script>
 
-<div class="mx-auto max-w-3xl ">
+<div class="mx-auto max-w-3xl">
   {#if $terrormsg?.has === false}
     {#if $isAdmin === true && $adminmode === true}
-      <div class="grid grid-flow-col grid-cols-4 pr-2 bg-neutral-800 my-2 appearance-none border border-neutral-800 w-full">
-        <div class=" bg-neutral-800  col-span-3 appearance-none  w-full flex-grow px-3 py-2  border-none  text-neutral-300  focus:outline-none">Admin Mode</div>
+      <div class="toggle-row">
+        <label for="admin-mode-toggle" class="bg-slate-100 col-span-3 appearance-none w-full flex-grow px-3 py-2 border-none text-slate-600 min-w-0">Admin Mode</label>
         <div class="flex items-center justify-end w-full my-2 mr-2">
-          <label for="dontstarttoggle" class="flex items-center cursor-pointer">
+          <label for="admin-mode-toggle" class="flex items-center cursor-pointer">
             <div class="relative">
-              <input type="checkbox" class="rounded text-indigo-700 bg-neutral-800 form-checkbox" bind:checked={$adminmode} />
+              <input id="admin-mode-toggle" type="checkbox" class="rounded text-teal-700 bg-slate-100 form-checkbox" bind:checked={$adminmode} />
             </div>
           </label>
         </div>
@@ -42,8 +42,10 @@
 
     {#each $downloadslist?.data as dl (dl.infohash)}
       <TorrentCard state={dl.state} name={dl?.name} infohash={dl.infohash} bytescompleted={dl?.bytescompleted} bytesmissing={dl?.bytesmissing} length={dl?.length} seeding={dl?.seeding} />
+    {:else}
+      <div class="empty-state"><h2>No torrents yet</h2><p>Add a torrent from Overview to get started.</p></div>
     {/each}
   {:else}
-    <p class="text-xl text-center text-red-400 font-sans">{$terrormsg?.msg}</p>
+    <p class="empty-state">{$terrormsg?.msg}</p>
   {/if}
 </div>

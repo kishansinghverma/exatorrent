@@ -5,12 +5,19 @@ import (
 	"log"
 	"os"
 	"time"
+	"unicode/utf8"
 
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 )
 
 var DbL = log.New(os.Stderr, "[DB]  ", log.LstdFlags) // Database Logger
+
+const MinPasswordLength = 6
+
+func IsValidPasswordLength(password string) bool {
+	return utf8.RuneCountInString(password) >= MinPasswordLength
+}
 
 // MetafromHex returns metainfo.Hash from given infohash string
 func MetafromHex(infohash string) (h metainfo.Hash, err error) {

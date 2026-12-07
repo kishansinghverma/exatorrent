@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,12 +18,14 @@ import (
 )
 
 func TorrentServe(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(r.URL.Path, "/")
-	if !(len(parts) > 4) {
+	parts, ok := decodeTorrentPath(r, "/api/torrent/")
+	if !ok || len(parts) < 2 {
 		http.Error(w, "404 Not Found", http.StatusNotFound)
 		return
 	}
-	if Engine.LsDb.IsLocked(parts[3]) {
+	infohash := parts[0]
+	filePath := strings.Join(parts[1:], "/")
+	if Engine.LsDb.IsLocked(infohash) {
 		u, ut, _, err := authHelper(w, r)
 		if err != nil {
 			Err.Println(err)
@@ -34,34 +37,57 @@ func TorrentServe(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "404 Not Found", http.StatusNotFound)
 				return
 			}
-			if !Engine.TUDb.HasUser(u, parts[3]) {
+			if !Engine.TUDb.HasUser(u, infohash) {
 				http.Error(w, "404 Not Found", http.StatusNotFound)
 				return
 			}
 		}
 	}
 	if val := r.URL.Query().Get("dl"); val != "" {
-		file := filepath.Join(Dirconfig.TrntDir, filepath.Join(parts[3:]...))
-		if !strings.HasPrefix(file, filepath.Join(Dirconfig.TrntDir, parts[3])) {
-			http.Error(w, "404 Not Found", http.StatusNotFound)
-			return
-		}
+		file := filepath.Join(Dirconfig.TrntDir, filepath.Join(parts...))
 		info, err := os.Stat(file)
 		if err != nil {
 			http.Error(w, "404 Not Found", http.StatusNotFound)
 			return
 		} else if info.IsDir() {
 			if val == "tar" {
-				TarDir(file, w, path.Base(r.URL.Path))
+				TarDir(file, w, path.Base(filePath))
 				return
 			} else if val == "zip" {
-				ZipDir(file, w, path.Base(r.URL.Path))
+				ZipDir(file, w, path.Base(filePath))
 				return
 			}
 		}
 	}
-	preventActiveContent(w, r.URL.Path)
-	http.StripPrefix("/api/torrent/", http.FileServer(http.Dir(Dirconfig.TrntDir))).ServeHTTP(w, r)
+	preventActiveContent(w, filePath)
+	fileRequest := r.Clone(r.Context())
+	fileRequest.URL.Path = "/" + strings.Join(parts, "/")
+	fileRequest.URL.RawPath = ""
+	http.FileServer(http.Dir(Dirconfig.TrntDir)).ServeHTTP(w, fileRequest)
+}
+
+// decodeTorrentPath reads escaped URL segments and decodes each segment once.
+func decodeTorrentPath(r *http.Request, prefix string) ([]string, bool) {
+	escapedPath := r.URL.EscapedPath()
+	if !strings.HasPrefix(escapedPath, prefix) {
+		return nil, false
+	}
+	escapedPath = strings.TrimPrefix(escapedPath, prefix)
+	escapedPath = strings.TrimSuffix(escapedPath, "/")
+	if escapedPath == "" {
+		return nil, false
+	}
+
+	escapedSegments := strings.Split(escapedPath, "/")
+	segments := make([]string, len(escapedSegments))
+	for i, segment := range escapedSegments {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil || decoded == "" || decoded == "." || decoded == ".." || strings.ContainsAny(decoded, `/\\`) {
+			return nil, false
+		}
+		segments[i] = decoded
+	}
+	return segments, true
 }
 
 func preventActiveContent(w http.ResponseWriter, filename string) {
@@ -75,12 +101,14 @@ func preventActiveContent(w http.ResponseWriter, filename string) {
 }
 
 func StreamFile(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(r.URL.Path, "/")
-	if !(len(parts) > 4) {
+	parts, ok := decodeTorrentPath(r, "/api/stream/")
+	if !ok || len(parts) < 2 {
 		http.Error(w, "404 Not Found", http.StatusNotFound)
 		return
 	}
-	if Engine.LsDb.IsLocked(parts[3]) {
+	infohash := parts[0]
+	reqpath := strings.Join(parts[1:], "/")
+	if Engine.LsDb.IsLocked(infohash) {
 		u, ut, _, err := authHelper(w, r)
 		if err != nil {
 			Err.Println(err)
@@ -92,13 +120,13 @@ func StreamFile(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "404 Not Found", http.StatusNotFound)
 				return
 			}
-			if !Engine.TUDb.HasUser(u, parts[3]) {
+			if !Engine.TUDb.HasUser(u, infohash) {
 				http.Error(w, "404 Not Found", http.StatusNotFound)
 				return
 			}
 		}
 	}
-	ih, err := MetafromHex(parts[3])
+	ih, err := MetafromHex(infohash)
 	if err != nil {
 		Warn.Println(err)
 		return
@@ -116,7 +144,6 @@ func StreamFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get File from Given Torrent
-	reqpath := strings.Join(parts[4:], "/")
 	var f *torrent.File
 	for _, file := range t.Files() {
 		if file.Path() == reqpath {

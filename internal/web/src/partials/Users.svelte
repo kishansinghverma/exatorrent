@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Send, userconnlist, userlist, isAdmin } from './core';
+  import { Send, userconnlist, userlist, isAdmin, isPasswordLengthValid, minPasswordLength } from './core';
   import slocation from 'slocation';
   import { onMount } from 'svelte';
+  import { toast } from 'svelte-sonner';
   import Useredit from './Useredit.svelte';
 
   onMount(() => {
@@ -25,6 +26,10 @@
   };
 
   let addUser = () => {
+    if (!isPasswordLengthValid(newpassword)) {
+      toast.error(`Password must be at least ${minPasswordLength} characters`);
+      return;
+    }
     Send({
       command: 'adduser',
       data1: newusername,
@@ -78,17 +83,18 @@
   };
 </script>
 
-<div class="mx-auto max-w-3xl ">
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+<div class="mx-auto max-w-3xl">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={userconnlistaction}>
-        <p class="ml-3 font-medium  truncate">User Connections</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={userconnlistOpen} on:click={userconnlistaction}>
+        <p class="ml-3 font-semibold truncate">User Connections</p>
+      </button>
 
       {#if userconnlistOpen === true}
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+          aria-label="Refresh User Connections"
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
           on:click={() => {
             Send({
               command: 'listuserconns',
@@ -101,7 +107,7 @@
         </button>
       {/if}
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={userconnlistaction}>
+      <button type="button" aria-label={`${userconnlistOpen ? 'Collapse' : 'Expand'} User Connections`} aria-expanded={userconnlistOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={userconnlistaction}>
         {#if userconnlistOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -117,18 +123,20 @@
     <div class="flex flex-col">
       {#if userconnlistOpen === true}
         {#each $userconnlist as eachuser (eachuser?.username)}
-          <div class="text-neutral-200 bg-neutral-900 px-1 py-3 rounded-md w-full my-1">
+          <div class="text-slate-700 bg-slate-50 px-1 py-3 rounded-xl w-full my-1">
             <div>
               <div class="flex items-center justify-between flex-wrap py-1 mr-1">
                 <div class="w-0 flex-1 flex">
-                  <p class="font-medium  break-all mx-1">
+                  <p class="font-medium break-all mx-1">
                     {eachuser?.username}
                     {#if eachuser?.isadmin === true}(admin){/if}
                   </p>
                 </div>
 
-                <div
-                  class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1"
+                <button
+                  type="button"
+                  aria-label={`Disconnect ${eachuser?.username}`}
+                  class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control"
                   on:click={() => {
                     Send({
                       command: 'kickuser',
@@ -139,10 +147,10 @@
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                   </svg>
-                </div>
+                </button>
               </div>
             </div>
-            <p class="text-sm  font-extralight truncate mx-1">
+            <p class="text-sm font-normal truncate mx-1">
               Connected at {new Date(eachuser?.contime)?.toLocaleString()}
             </p>
           </div>
@@ -152,17 +160,18 @@
   </div>
 </div>
 
-<div class="mx-auto max-w-3xl ">
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+<div class="mx-auto max-w-3xl">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={manageUsersaction}>
-        <p class="ml-3 font-medium  truncate">Manage Users</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={manageUsersOpen} on:click={manageUsersaction}>
+        <p class="ml-3 font-semibold truncate">Manage Users</p>
+      </button>
 
       {#if manageUsersOpen === true}
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+          aria-label="Refresh User List"
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
           on:click={() => {
             Send({
               command: 'getusers',
@@ -175,7 +184,7 @@
         </button>
       {/if}
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={manageUsersaction}>
+      <button type="button" aria-label={`${manageUsersOpen ? 'Collapse' : 'Expand'} Manage Users`} aria-expanded={manageUsersOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={manageUsersaction}>
         {#if manageUsersOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -198,14 +207,14 @@
   </div>
 </div>
 
-<div class="mx-auto max-w-3xl ">
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+<div class="mx-auto max-w-3xl">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={useraddaction}>
-        <p class="ml-3 font-medium  truncate">Add User</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={addUserOpen} on:click={useraddaction}>
+        <p class="ml-3 font-semibold truncate">Add User</p>
+      </button>
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={useraddaction}>
+      <button type="button" aria-label={`${addUserOpen ? 'Collapse' : 'Expand'} Add User`} aria-expanded={addUserOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={useraddaction}>
         {#if addUserOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -221,25 +230,25 @@
     <div class="flex flex-col">
       {#if addUserOpen === true}
         <div class="mt-2">
-          <label for="username" class="sr-only">Username</label>
+          <label for="username" class="field-label">Username</label>
 
-          <input id="username" name="email" type="text" bind:value={newusername} required class="bg-neutral-800 appearance-none rounded-md w-full px-3 py-2 border border-neutral-800 placeholder-neutral-500 text-neutral-200 focus:outline-none" placeholder="Username" />
+          <input id="username" name="email" type="text" bind:value={newusername} required class="bg-slate-100 appearance-none rounded-xl w-full px-3 py-2 border border-slate-200 placeholder-slate-500 text-slate-700 focus:outline-none" placeholder="Username" />
 
-          <label for="password" class="sr-only">Password</label>
+          <label for="password" class="field-label">Password</label>
 
-          <div class="flex bg-neutral-800 rounded-md my-2 appearance-none border border-neutral-800 w-full">
+          <div class="input-group my-2">
             <input
               id="password"
               name="password"
               type="password"
-              autocomplete="current-password"
+              autocomplete="new-password"
               bind:value={newpassword}
               bind:this={pwbox}
               required
-              class="bg-neutral-800 appearance-none rounded-md w-full flex-grow px-3 py-2 border-none placeholder-neutral-500 text-neutral-200 focus:outline-none"
+              class="bg-slate-100 appearance-none rounded-xl w-full flex-grow px-3 py-2 border-none placeholder-slate-500 text-slate-700 focus:outline-none min-w-0"
               placeholder="Password" />
-            <button type="button" class="focus:outline-none focus:text-green-500" on:click={toggleinput}>
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-neutral-400 my-2 mx-2 flex-grow" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <button type="button" aria-label={pwvisible ? 'Hide password' : 'Show password'} class="focus:outline-none focus:text-teal-700" on:click={toggleinput}>
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-slate-500 my-2 mx-2 flex-grow min-w-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 {#if pwvisible}
                   <path
                     stroke-linecap="round"
@@ -254,13 +263,14 @@
             </button>
           </div>
 
-          <select class="bg-neutral-800 rounded-md w-full flex-grow px-3 py-2 border-none placeholder-neutral-500 text-neutral-200 focus:outline-none" bind:value={newusertype}>
+          <label class="field-label" for="new-user-role">Account role</label>
+          <select id="new-user-role" aria-label="New user role" class="bg-slate-100 rounded-xl w-full flex-grow px-3 py-2 border-none placeholder-slate-500 text-slate-700 focus:outline-none min-w-0" bind:value={newusertype}>
             <option value="user">User</option>
             <option value="disabled">Disabled</option>
             <option value="admin">Admin</option>
           </select>
 
-          <button type="button" on:click={addUser} class="w-full my-2 py-2 px-4 border-none text-sm font-medium rounded-md text-white bg-indigo-900 outline-none focus:outline-none">Add User</button>
+          <button type="button" on:click={addUser} class="w-full my-2 py-2 px-4 text-sm font-medium rounded-xl bg-teal-700 outline-none focus:outline-none text-white primary-button">Add User</button>
         </div>
       {/if}
     </div>

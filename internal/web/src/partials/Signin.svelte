@@ -11,7 +11,7 @@
   // Signing in
   let exausername: string;
   let exapassword: string;
-  import { Connect } from './core';
+  import { Connect, isPasswordLengthValid } from './core';
   import { onMount } from 'svelte';
   onMount(() => {
     let un = localStorage.getItem('exausername');
@@ -29,13 +29,13 @@
   function signIn() {
     if (exausername != '' && exausername != undefined && exausername != null) {
       if (exapassword != '' && exapassword != undefined && exapassword != null) {
-        if (!(exausername.length > 5) || !(exapassword.length > 5)) {
+        if (!(exausername.length > 5) || !isPasswordLengthValid(exapassword)) {
           toast.error('Invalid Credentials');
           return;
         }
         localStorage.setItem('exausername', exausername);
         localStorage.setItem('exapassword', exapassword);
-        Connect();
+        Connect(true);
       } else {
         toast.error('Password Field Cannot be Empty');
         return;
@@ -47,42 +47,18 @@
     return;
   }
 
-  let entertosignin = (event: KeyboardEvent) => {
-    if (event.code === 'Enter') {
-      signIn();
-    }
-  };
 </script>
-
-<div class="mt-10  flex items-center justify-center px-4">
-  <div class="max-w-md w-full ">
-    <div>
-      <a href="https://github.com/varbhat/exatorrent" target="_blank" rel="noopener noreferrer">
-        <h2 class=" text-center text-5xl font-extrabold text-blue-200">exatorrent</h2>
-      </a>
-      <p class="mt-2 text-center text-sm text-neutral-300">Sign in to your account</p>
-    </div>
-
-    <div class="mt-2">
-      <label for="username" class="sr-only">Username</label>
-
-      <input id="username" name="email" type="text" bind:value={exausername} required class="bg-neutral-800 my-2 appearance-none rounded-md w-full px-3 py-2 border border-neutral-800 placeholder-neutral-500 text-neutral-200 focus:outline-none" placeholder="Username" />
-
-      <label for="password" class="sr-only">Password</label>
-
-      <div class="flex bg-neutral-800 rounded-md my-2 appearance-none border border-neutral-800 w-full">
-        <input
-          id="password"
-          name="password"
-          type="password"
-          bind:value={exapassword}
-          bind:this={pwbox}
-          on:keydown={entertosignin}
-          required
-          class=" bg-neutral-800 appearance-none rounded-md w-full flex-grow px-3 py-2  border-none placeholder-neutral-500 text-neutral-200  focus:outline-none"
-          placeholder="Password" />
-        <button type="button" class="focus:outline-none focus:text-green-500" on:click={toggleinput}>
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-neutral-400  my-2 mx-2 flex-grow " fill="none" viewBox="0 0 24 24" stroke="currentColor">
+<section class="surface auth-panel">
+  <div class="brand mb-6"><span class="brand-mark"><svg aria-hidden="true" class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" /></svg></span>exatorrent</div>
+  <h1 class="hero-title">Welcome back</h1>
+  <p class="hero-description">Sign in to manage your torrents.</p>
+  <form class="mt-6" on:submit|preventDefault={signIn}>
+    <label for="username" class="field-label">Username</label>
+    <input id="username" name="username" autocomplete="username" type="text" bind:value={exausername} required class="w-full" placeholder="Enter your username" />
+    <label for="password" class="field-label">Password</label>
+    <div class="input-group">
+      <input id="password" name="password" autocomplete="current-password" type="password" bind:value={exapassword} bind:this={pwbox} required placeholder="Enter your password" />
+      <button type="button" aria-label={pwvisible ? 'Hide password' : 'Show password'} on:click={toggleinput}><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-slate-500 my-2 mx-2 flex-grow min-w-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             {#if pwvisible}
               <path
                 stroke-linecap="round"
@@ -93,11 +69,8 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
             {/if}
-          </svg>
-        </button>
-      </div>
-
-      <button type="button" on:click={signIn} class="w-full my-2  py-2 px-4 border-none text-sm font-medium rounded-md text-white bg-blue-900  outline-none focus:outline-none"> Sign in </button>
+          </svg></button>
     </div>
-  </div>
-</div>
+    <button type="submit" class="primary-button w-full mt-6">Sign in</button>
+  </form>
+</section>

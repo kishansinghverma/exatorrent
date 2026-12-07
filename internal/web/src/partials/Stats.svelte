@@ -41,14 +41,14 @@
   };
 </script>
 
-<div class="mx-auto max-w-xl">
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+<div class="mx-auto max-w-3xl">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={devinfoaction}>
-        <p class="ml-3 font-medium  truncate">Device Info</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={deviceinfoOpen} on:click={devinfoaction}>
+        <p class="ml-3 font-semibold truncate">Device Info</p>
+      </button>
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={devinfoaction}>
+      <button type="button" aria-label={`${deviceinfoOpen ? 'Collapse' : 'Expand'} Device Info`} aria-expanded={deviceinfoOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={devinfoaction}>
         {#if deviceinfoOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -79,17 +79,18 @@
   </div>
 </div>
 
-<div class="mx-auto max-w-xl">
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+<div class="mx-auto max-w-3xl">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={devicestatsaction}>
-        <p class="ml-3 font-medium  truncate">Device Stats</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={devicestatsOpen} on:click={devicestatsaction}>
+        <p class="ml-3 font-semibold truncate">Device Stats</p>
+      </button>
 
       {#if devicestatsOpen === true}
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+          aria-label="Refresh Device Stats"
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
           on:click={() => {
             Send({ command: 'machstats', aop: 1 });
           }}>
@@ -99,7 +100,7 @@
         </button>
       {/if}
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={devicestatsaction}>
+      <button type="button" aria-label={`${devicestatsOpen ? 'Collapse' : 'Expand'} Device Stats`} aria-expanded={devicestatsOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={devicestatsaction}>
         {#if devicestatsOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -127,17 +128,18 @@
   </div>
 </div>
 
-<div class="mx-auto max-w-xl">
-  <div class="bg-black grid grid-flow-row text-white rounded-lg m-3 p-2 cursor-pointer focus:outline-none focus-within:bg-black noHL">
+<div class="mx-auto max-w-3xl">
+  <div class="bg-white grid grid-flow-row text-slate-900 p-2 focus:outline-none noHL surface section-card mb-4">
     <div class="flex items-center justify-between flex-wrap py-1 px-3">
-      <div class="w-0 flex-1 flex items-center" on:click={torcstatsaction}>
-        <p class="ml-3 font-medium  truncate">Torrent Client Status</p>
-      </div>
+      <button type="button" class="w-0 flex-1 flex items-center text-left" aria-expanded={torcstatsOpen} on:click={torcstatsaction}>
+        <p class="ml-3 font-semibold truncate">Torrent Client Status</p>
+      </button>
 
       {#if torcstatsOpen === true}
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0"
+          aria-label="Refresh Torrent Client Status"
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 control"
           on:click={() => {
             Send({ command: 'torcstatus', aop: 1 });
           }}>
@@ -147,7 +149,7 @@
         </button>
       {/if}
 
-      <button type="button" class="-mr-1 flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1" on:click={torcstatsaction}>
+      <button type="button" aria-label={`${torcstatsOpen ? 'Collapse' : 'Expand'} Torrent Client Status`} aria-expanded={torcstatsOpen} class="-mr-1 flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 control" on:click={torcstatsaction}>
         {#if torcstatsOpen === true}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
@@ -160,7 +162,7 @@
       </button>
     </div>
 
-    <div class="flex flex-col overflow-x-auto bg-neutral-800 rounded-md">
+    <div class="flex flex-col overflow-x-auto bg-slate-100 rounded-xl">
       {#if torcstatsOpen === true}
         <pre class="whitespace-pre mb-2 p-2">{$torcstatus} </pre>
       {/if}

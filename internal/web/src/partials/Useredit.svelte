@@ -8,7 +8,7 @@
     utchangeallowed = true;
   });
 
-  import { Send } from './core';
+  import { Send, isPasswordLengthValid, minPasswordLength } from './core';
   import { toast } from 'svelte-sonner';
 
   export let username = '';
@@ -21,13 +21,15 @@
   let utchangeallowed = false;
 
   let updateuser = () => {
-    if (newpw?.length > 5) {
+    if (newpw && isPasswordLengthValid(newpw)) {
       Send({
         command: 'updatepw',
         data1: username,
         data2: newpw,
         aop: 1
       });
+    } else if (newpw) {
+      toast.error(`Password must be at least ${minPasswordLength} characters`);
     }
     if (utchangeallowed === true) {
       if (selected !== oldselected) {
@@ -44,14 +46,15 @@
   };
 </script>
 
-<div class="text-neutral-200 bg-neutral-900 px-3 py-3 rounded-md w-full my-1">
+<div class="text-slate-700 bg-slate-50 px-3 py-3 rounded-xl w-full my-1">
   <div class="flex flex-col justify-between flex-wrap py-1">
-    <div class="flex flex-row justify-between">
+    <div class="user-row-header">
       <div class="font-medium break-all text-left mx-1">{username}</div>
       <div class="flex">
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL"
+          aria-label={`Edit ${username}`}
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control"
           on:click={() => {
             usereditmode = !usereditmode;
           }}>
@@ -62,7 +65,8 @@
 
         <button
           type="button"
-          class="flex p-2 rounded-md bg-red-900 focus:outline-none flex-shrink-0 mx-1 noHL"
+          aria-label={`Remove ${username}`}
+          class="flex p-2 rounded-xl bg-rose-50 focus:outline-none flex-shrink-0 mx-1 noHL text-rose-700 danger-button"
           on:click={() => {
             Send({
               command: 'removeuser',
@@ -77,7 +81,8 @@
 
         <button
           type="button"
-          class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL"
+          aria-label={`View torrents for ${username}`}
+          class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control"
           on:click={() => {
             slocation.goto(`/user/${username}`);
           }}>
@@ -87,14 +92,15 @@
         </button>
       </div>
     </div>
-    <p class="text-sm  font-extralight truncate">Created at {timestring}</p>
+    <p class="text-sm font-normal truncate">Created at {timestring}</p>
   </div>
   {#if usereditmode === true}
-    <div class="flex mt-1">
-      <input id="changepw" type="text" bind:value={newpw} required class=" bg-neutral-800 appearance-none rounded-md w-full flex-grow px-3 py-2 border-none placeholder-neutral-500 text-neutral-200  focus:outline-none sm:text-sm mx-1" placeholder="Enter New Password" />
+    <div class="user-editor">
+      <input id={`changepw-${username}`} type="password" autocomplete="new-password" aria-label={`New password for ${username}`} bind:value={newpw} required class="bg-slate-100 appearance-none rounded-xl w-full flex-grow px-3 py-2 border-none placeholder-slate-500 text-slate-700 focus:outline-none sm:text-sm mx-1 min-w-0" placeholder="Enter New Password" />
       <button
         type="button"
-        class="flex p-2 rounded-md bg-neutral-800 focus:outline-none flex-shrink-0 mx-1 noHL"
+        aria-label={`Revoke sessions for ${username}`}
+        class="flex p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 mx-1 noHL control"
         on:click={() => {
           Send({
             command: 'revoketoken',
@@ -106,12 +112,12 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
         </svg>
       </button>
-      <select class="bg-neutral-800 text-neutral-200 mx-1 rounded-md" bind:value={selected}>
+      <select aria-label={`Role for ${username}`} class="bg-slate-100 text-slate-700 mx-1 rounded-xl" bind:value={selected}>
         <option value="user">User</option>
         <option value="disabled">Disabled</option>
         <option value="admin">Admin</option>
       </select>
-      <button class="bg-indigo-700 text-white p-3 rounded-md" on:click={updateuser}>Update</button>
+      <button type="button" class="bg-teal-700 p-3 rounded-xl text-white primary-button" on:click={updateuser}>Update</button>
     </div>
   {/if}
 </div>

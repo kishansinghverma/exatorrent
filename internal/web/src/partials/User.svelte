@@ -15,11 +15,12 @@
   });
 </script>
 
-<div class="mx-auto max-w-3xl ">
+<div class="mx-auto max-w-3xl">
   {#if Array.isArray($torrentsforuser) && $torrentsforuser?.length}
     {#each $torrentsforuser as trnt (trnt)}
-      <div
-        class="bg-neutral-800 text-neutral-200 px-3 py-5 rounded-lg m-3 noHL"
+      <button
+        type="button"
+        class="surface text-slate-700 text-left p-5 mb-3 w-full control"
         on:click={() => {
           if (typeof trnt === 'string' && trnt?.length > 0) {
             slocation.goto(`/torrent/${trnt}`);
@@ -28,9 +29,9 @@
         <div class="break-all mx-1 mb-1 font-bold">
           {trnt}
         </div>
-      </div>
+      </button>
     {/each}
   {:else}
-    <p class="text-xl text-center text-red-400 font-sans">User owns no Torrents</p>
+    <p class="empty-state">User owns no Torrents</p>
   {/if}
 </div>

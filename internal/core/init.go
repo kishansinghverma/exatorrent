@@ -138,7 +138,7 @@ func Initialize() {
 	}
 
 	// Load Custom Engine Configuration
-	Engine.Econfig = EngConfig{GlobalSeedRatio: 0, OnlineCacheURL: "", SRRefresh: 150, TrackerRefresh: 60, TrackerListURLs: []string{"https://ngosang.github.io/trackerslist/trackers_best.txt"}}
+	Engine.Econfig = EngConfig{GlobalSeedRatio: 0, OnlineCacheURL: "", SRRefresh: 150, TrackerRefresh: defaultTrackerRefreshMinutes, TrackerListURLs: []string{"https://ngosang.github.io/trackerslist/trackers_best.txt"}}
 	// You can also add these "https://newtrackon.com/api/stable" , "https://cdn.jsdelivr.net/gh/XIU2/TrackersListCollection@master/best.txt"
 	cfilename = filepath.Join(Dirconfig.ConfigDir, "engconfig.json")
 	_, cfileerr = os.Stat(cfilename)
@@ -165,6 +165,9 @@ func Initialize() {
 		_, _ = fmt.Fprintf(flag.CommandLine.Output(), "\nSample Engine Configuration has been written at %s\n", cfilename)
 		_, _ = fmt.Fprintf(flag.CommandLine.Output(), "Please Customize Engine Configuration File %s if required , and restart\n", cfilename)
 		os.Exit(0)
+	}
+	if err := Engine.Econfig.Validate(); err != nil {
+		Err.Fatalln("Invalid engine configuration:", err)
 	}
 
 	tc := Engine.Tconfig.ToTorrentConfig()
