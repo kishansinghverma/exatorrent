@@ -45,8 +45,8 @@
         <div class="progress-track" role="progressbar" aria-label="Torrent download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progpercentage}>
           <div class="progress-fill" style="width:{progpercentage ? progpercentage : 0}%"></div>
         </div>
-        <div class="text-slate-600 flex flex-wrap gap-2 justify-between text-xs font-medium tabular-nums mt-3">
-          <div>{fileSize(bytescompleted)} / {fileSize(length)} · {fileSize(bytesmissing ?? 0)} remaining</div>
+        <div class="torrent-progress-meta text-slate-600 flex flex-wrap gap-2 justify-between text-xs font-medium tabular-nums mt-3">
+          <div class="torrent-progress-remaining">{fileSize(bytescompleted)} / {fileSize(length)} · {fileSize(bytesmissing ?? 0)} Remaining</div>
           <div class="flex items-center gap-3 whitespace-nowrap">
             <span>
               {progpercentage?.toLocaleString('en-US', {

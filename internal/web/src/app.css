@@ -116,6 +116,7 @@ video { max-height: 65vh; background: #f1f5f9; }
   .section-card > div:first-child { padding: 2px; }
   .action-tile { padding: 18px; }
   .torrent-card-header { padding: 16px; }
+  .torrent-progress-remaining { flex-basis: 100%; }
   .file-progress-row > button:first-child { flex-basis: 100%; }
   input, select, textarea { font-size: 16px; }
 }
