@@ -61,6 +61,7 @@ video { max-height: 65vh; background: #f1f5f9; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: #0f172a; font-size: 21px; font-weight: 750; letter-spacing: -0.7px; }
 .brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #0f766e; color: #fff; }
 .header-actions { display: flex; gap: 8px; align-items: center; }
+.header-actions .control { display: inline-flex; }
 .header-nav { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 8px; }
 .header-nav button { padding: 10px 14px; border-radius: 8px; color: #64748b; white-space: nowrap; font-size: 14px; }
 .header-nav button:hover { background: #f1f5f9; color: #0f172a; }
