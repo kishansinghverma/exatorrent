@@ -653,10 +653,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 		defer uc.Streamers.Dec()
 		defer uc.Stream.Unlock()
 
-		lt := Engine.TUDb.ListTorrents(uc.Username)
 		var err error
 		Info.Println("Starting gettorrents for ", uc.Username)
 		for uc.Streamers.Get() == 1 {
+			lt := Engine.TUDb.ListTorrents(uc.Username)
 			err = uc.Send(GetTorrents(lt))
 			if err != nil {
 				return
