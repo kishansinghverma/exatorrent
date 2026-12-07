@@ -17,6 +17,7 @@ type Torrent1 struct {
 	Infohash         string   `json:"infohash"`
 	Name             string   `json:"name,omitempty"`
 	BytesCompleted   int64    `json:"bytescompleted,omitempty"`
+	BytesRead        int64    `json:"bytesread"`
 	BytesMissing     int64    `json:"bytesmissing,omitempty"`
 	BytesWritten     int64    `json:"byteswritten,omitempty"`
 	Length           int64    `json:"length,omitempty"`
@@ -93,6 +94,7 @@ func GetTorrent(ih metainfo.Hash) (ret Torrent1) {
 
 	ret.Length = t.Length()
 	ret.BytesCompleted = t.BytesCompleted()
+	ret.BytesRead = stats.BytesReadData.Int64()
 	ret.BytesMissing = t.BytesMissing()
 	ret.BytesWritten = stats.BytesWrittenData.Int64()
 	ret.Seeding = t.Seeding()

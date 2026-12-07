@@ -10,6 +10,8 @@ export interface DlObject {
   infohash: string;
   name?: string;
   bytescompleted?: number;
+  bytesread?: number;
+  downloadrate?: number;
   bytesmissing?: number;
   length?: number;
   state: string;
@@ -173,8 +175,29 @@ let un = '';
 let pw = '';
 let connecting = false;
 let connectionAttempt = 0;
+const torrentRateSamples = new Map<string, { bytes: number; at: number; rate?: number }>();
+
+const addDownloadRates = (torrents: DlObject[]) => {
+  const now = performance.now();
+  const currentHashes = new Set(torrents.map((torrent) => torrent.infohash));
+  for (const hash of torrentRateSamples.keys()) {
+    if (!currentHashes.has(hash)) torrentRateSamples.delete(hash);
+  }
+
+  return torrents.map((torrent) => {
+    const bytes = torrent.bytesread ?? 0;
+    const previous = torrentRateSamples.get(torrent.infohash);
+    const elapsed = previous ? now - previous.at : 0;
+    if (previous && elapsed < 1500) return { ...torrent, downloadrate: previous.rate };
+
+    const rate = previous && bytes >= previous.bytes ? ((bytes - previous.bytes) * 1000) / elapsed : 0;
+    torrentRateSamples.set(torrent.infohash, { bytes, at: now, rate });
+    return { ...torrent, downloadrate: previous ? rate : undefined };
+  });
+};
 
 const clearConnectionData = () => {
+  torrentRateSamples.clear();
   downloadslist.set({ has: false, data: [] });
   torrentinfo.set({} as DlObject);
   istrntlocked.set(false);
@@ -341,7 +364,7 @@ export let SocketHandler = (event: MessageEvent) => {
     case 'torrentstream':
       if (!(msg.data == null)) {
         terrormsg.set({ has: false, msg: '' });
-        downloadslist.set({ has: true, data: msg.data as DlObject[] });
+        downloadslist.set({ has: true, data: addDownloadRates(msg.data as DlObject[]) });
       } else {
         terrormsg.set({ has: true, msg: 'No Torrents' });
         downloadslist.set({ has: true, data: [] as DlObject[] });
@@ -350,15 +373,16 @@ export let SocketHandler = (event: MessageEvent) => {
     case 'torrentinfo':
       if (!(msg.data == null)) {
         terrormsg.set({ has: false, msg: '' });
-        torrentinfo.set({
+        torrentinfo.set(addDownloadRates([{
           infohash: msg.data?.infohash,
           name: msg.data?.name,
+          bytesread: msg.data?.bytesread,
           bytescompleted: msg.data?.bytescompleted,
           bytesmissing: msg.data?.bytesmissing,
           length: msg.data?.length,
           state: msg.data?.state,
           seeding: msg.data?.seeding
-        } as DlObject);
+        } as DlObject])[0]);
       } else {
         terrormsg.set({ has: true, msg: 'No Torrent Info' });
         torrentinfo.set({} as DlObject);

@@ -41,7 +41,7 @@
     {/if}
 
     {#each $downloadslist?.data as dl (dl.infohash)}
-      <TorrentCard state={dl.state} name={dl?.name} infohash={dl.infohash} bytescompleted={dl?.bytescompleted} bytesmissing={dl?.bytesmissing} length={dl?.length} seeding={dl?.seeding} />
+      <TorrentCard state={dl.state} name={dl?.name} infohash={dl.infohash} bytescompleted={dl?.bytescompleted} bytesmissing={dl?.bytesmissing} length={dl?.length} seeding={dl?.seeding} downloadrate={dl?.downloadrate} />
     {:else}
       <div class="empty-state"><h2>No torrents yet</h2><p>Add a torrent from Overview to get started.</p></div>
     {/each}

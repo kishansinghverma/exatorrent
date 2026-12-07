@@ -116,13 +116,14 @@
 </svelte:head>
 
 <div class="mx-auto max-w-3xl">
-  <TorrentCard state={$torrentinfo?.state} name={$torrentinfo?.name} infohash={$torrentinfo?.infohash} bytescompleted={$torrentinfo?.bytescompleted} bytesmissing={$torrentinfo?.bytesmissing} length={$torrentinfo?.length} seeding={$torrentinfo?.seeding} locked={$istrntlocked} isTorrentPage={true} />
+  <TorrentCard state={$torrentinfo?.state} name={$torrentinfo?.name} infohash={$torrentinfo?.infohash} bytescompleted={$torrentinfo?.bytescompleted} bytesmissing={$torrentinfo?.bytesmissing} length={$torrentinfo?.length} seeding={$torrentinfo?.seeding} downloadrate={$torrentinfo?.downloadrate} locked={$istrntlocked} isTorrentPage={true} />
 
   <div class="bg-white grid grid-flow-col text-slate-900 p-2 surface mb-4">
     {#if $adminmode === false}
       <div class="text-center">
         <button
           type="button"
+          class="archive-action"
           on:click={() => {
             Send({
               command: 'abandontorrent',
@@ -131,9 +132,10 @@
             slocation.goto('/');
           }}>
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6" />
+            <circle cx="12" cy="12" r="9" stroke-width="2" />
+            <path stroke-linecap="round" stroke-width="2" d="m5.6 5.6 12.8 12.8" />
           </svg>
-          <p class="text-slate-500 text-sm">Abandon</p>
+          <p class="text-slate-500 text-sm font-normal">Abandon</p>
         </button>
       </div>
     {/if}
@@ -202,6 +204,7 @@
       <div class="flex flex-col">
         {#if fileProgressOpen === true}
           {#each $torrentfiles as file (file.path)}
+            {@const fileComplete = file.length > 0 && file.bytescompleted >= file.length}
             <div class="text-slate-700 bg-slate-100 px-3 py-3 rounded-xl w-full my-1">
               <div class="file-progress-row">
                 <button
@@ -270,16 +273,29 @@
                   </button>
                 {/if}
 
-                <a
-                  href={`/api/stream/${infohash}/${encodePathSegments(file.path)}`}
-                  download
-                  aria-label={`Download ${file.displaypath}`}
-                  title="Download file"
-                  class="-mr-1 flex items-center p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 ml-2 noHL control">
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v3h14v-3" />
-                  </svg>
-                </a>
+                {#if fileComplete}
+                  <a
+                    href={`/api/stream/${infohash}/${encodePathSegments(file.path)}`}
+                    download
+                    aria-label={`Download ${file.displaypath}`}
+                    title="Download file"
+                    class="-mr-1 flex items-center p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 ml-2 noHL control">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v3h14v-3" />
+                    </svg>
+                  </a>
+                {:else}
+                  <button
+                    type="button"
+                    disabled
+                    aria-label={`Download ${file.displaypath} (available when complete)`}
+                    title="Available when the file is fully downloaded"
+                    class="-mr-1 flex items-center p-2 rounded-xl bg-slate-100 flex-shrink-0 ml-2 noHL control">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v3h14v-3" />
+                    </svg>
+                  </button>
+                {/if}
               </div>
 
               <ProgStat bytescompleted={file?.bytescompleted} length={file?.length} />

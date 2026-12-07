@@ -6,6 +6,7 @@
   export let name: string | undefined = '';
   export let infohash: string = '';
   export let bytescompleted: number | undefined = 0;
+  export let downloadrate: number | undefined;
   export let bytesmissing: number | undefined = 0;
   export let length: number | undefined = 0;
   export let seeding: boolean | undefined = false;
@@ -46,11 +47,16 @@
         </div>
         <div class="text-slate-600 flex flex-wrap gap-2 justify-between text-xs font-medium tabular-nums mt-3">
           <div>{fileSize(bytescompleted)} / {fileSize(length)} · {fileSize(bytesmissing ?? 0)} remaining</div>
-          <div>
-            {progpercentage?.toLocaleString('en-US', {
-              maximumFractionDigits: 2,
-              minimumFractionDigits: 2
-            })} %
+          <div class="flex items-center gap-3 whitespace-nowrap">
+            <span>
+              {progpercentage?.toLocaleString('en-US', {
+                maximumFractionDigits: 2,
+                minimumFractionDigits: 2
+              })} %
+            </span>
+            {#if state === 'active' && downloadrate !== undefined}
+              <span aria-label={`Download speed ${fileSize(downloadrate)} per second`}>↓ {fileSize(downloadrate)}/s</span>
+            {/if}
           </div>
         </div>
       </div>

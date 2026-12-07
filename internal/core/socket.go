@@ -229,7 +229,7 @@ func wshandler(uc *UserConn, req *ConReq) {
 					return
 				}
 				if uc.Streamers.Get() == 1 {
-					time.Sleep(time.Second * 5) // Stream Every 5 Seconds
+					time.Sleep(time.Second * 2) // Refresh torrent status and speeds every 2 seconds.
 				}
 			}
 			Info.Println("Stopped getalltorrents for ", uc.Username)
@@ -662,7 +662,7 @@ func wshandler(uc *UserConn, req *ConReq) {
 				return
 			}
 			if uc.Streamers.Get() == 1 {
-				time.Sleep(time.Second * 5) // Stream Every 5 Seconds
+				time.Sleep(time.Second * 2) // Refresh torrent status and speeds every 2 seconds.
 			}
 		}
 		Info.Println("Stopped gettorrents for ", uc.Username)
@@ -696,7 +696,7 @@ func wshandler(uc *UserConn, req *ConReq) {
 				return
 			}
 			if uc.Streamers.Get() == 1 {
-				time.Sleep(time.Second * 5) // Stream Every 5 Seconds
+				time.Sleep(time.Second * 2) // Refresh torrent status and speeds every 2 seconds.
 			}
 		}
 		Info.Println("Stopped gettorrentinfo for ", uc.Username)
