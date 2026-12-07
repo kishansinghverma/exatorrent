@@ -28,13 +28,10 @@ func (db *SqliteFSDb) Open(fp string) {
 	}
 }
 
-func (db *SqliteFSDb) Close() {
+func (db *SqliteFSDb) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := db.Db.Close()
-	if err != nil {
-		DbL.Fatalln(err)
-	}
+	return db.Db.Close()
 }
 
 func (db *SqliteFSDb) Add(fp string, ih metainfo.Hash) (err error) {

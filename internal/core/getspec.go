@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -15,6 +16,10 @@ import (
 
 // SpecfromURL Returns Torrent Spec from HTTP URL
 func SpecfromURL(torrentURL string) (spec *torrent.TorrentSpec, reterr error) {
+	ctx := Engine.backgroundCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	// TorrentSpecFromMetaInfo may panic if the info is malformed
 	defer func() {
 		if r := recover(); r != nil {
@@ -26,7 +31,11 @@ func SpecfromURL(torrentURL string) (spec *torrent.TorrentSpec, reterr error) {
 	Info.Println("Adding Torrent from Torrent URL ", torrentURL)
 
 	torrentURL = strings.TrimSpace(torrentURL)
-	resp, reterr := http.Get(torrentURL)
+	req, reterr := http.NewRequestWithContext(ctx, http.MethodGet, torrentURL, nil)
+	if reterr != nil {
+		return
+	}
+	resp, reterr := http.DefaultClient.Do(req)
 	if reterr != nil {
 		return
 	}

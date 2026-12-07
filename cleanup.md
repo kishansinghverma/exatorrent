@@ -15,10 +15,10 @@ Temporary setup created to run this checkout locally. Remove these items when fi
 
 ## Local runtime state
 
-- Development app data and SQLite databases: `/private/tmp/exatorrent-devdata`
-- The app is configured there to bind its HTTP API to `127.0.0.1:5000`, and its torrent listener to localhost on a dynamic port.
+- Earlier development app data and SQLite databases: `/private/tmp/exatorrent-devdata` (preserve until checked for any user data).
+- Current development app data and SQLite databases: `/private/tmp/exatorrent-dev-data`.
+- The current backend and embedded frontend are served at `http://127.0.0.1:5001/`; the Vite server is stopped. The torrent listener uses a dynamic port.
 - The disposable dev database was initialized with the documented bootstrap account `adminuser` / `adminpassword`; remove the data directory when finished.
-- Frontend dev URL: `http://127.0.0.1:5173/`; backend API: `http://127.0.0.1:5000/`.
 - Stop the running backend and frontend processes with Ctrl+C in their corresponding terminal sessions before removing their files.
 
 ## Temporary frontend workaround

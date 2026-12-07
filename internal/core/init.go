@@ -1,18 +1,16 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
-	"github.com/anacrolix/chansync"
 	utp "github.com/anacrolix/go-libutp"
 
 	"github.com/anacrolix/torrent"
@@ -161,7 +159,9 @@ func Initialize() {
 			}
 		}
 	} else if os.IsNotExist(cfileerr) && engc {
-		_ = Engine.Econfig.WriteConfig()
+		if err := Engine.Econfig.WriteConfig(); err != nil {
+			Err.Fatalln("Unable to write sample engine configuration:", err)
+		}
 		_, _ = fmt.Fprintf(flag.CommandLine.Output(), "\nSample Engine Configuration has been written at %s\n", cfilename)
 		_, _ = fmt.Fprintf(flag.CommandLine.Output(), "Please Customize Engine Configuration File %s if required , and restart\n", cfilename)
 		os.Exit(0)
@@ -203,6 +203,7 @@ func Initialize() {
 	stor := storage.NewFileOpts(storage.NewFileClientOpts{ClientBaseDir: Dirconfig.TrntDir, FilePathMaker: nil, TorrentDirMaker: func(baseDir string, info *metainfo.Info, infoHash metainfo.Hash) string {
 		return filepath.Join(baseDir, infoHash.HexString())
 	}, PieceCompletion: Engine.PcDb})
+	Engine.Storage = stor
 
 	tc.DefaultStorage = stor
 
@@ -213,35 +214,8 @@ func Initialize() {
 		Info.Println("Torrent Client Created")
 	}
 
-	Engine.onCloseMap = make(map[metainfo.Hash]*chansync.Flag)
-
-	go func() {
-		defer func() {
-			if err := recover(); err != nil {
-				Warn.Println(err)
-			}
-		}()
-		var stoperr error
-		stopsignal := make(chan os.Signal, 5)
-		signal.Notify(stopsignal, os.Interrupt, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-		sig := <-stopsignal
-		fmt.Fprintf(os.Stderr, "\n")
-		Warn.Println("Caught Signal:", sig)
-		Warn.Println("Closing exatorrent")
-		Engine.TorDb.Close()
-		Engine.TrackerDB.Close()
-		Engine.TUDb.Close()
-		stoperr = Engine.PcDb.Close() // Close PcDb at the end
-		if stoperr != nil {
-			Warn.Println("Error Closing PieceCompletion DB ", stoperr)
-		}
-		Engine.Torc.Close()    // Close the Torrent Client
-		stoperr = stor.Close() // Close the storage.ClientImplCloser
-		if stoperr != nil {
-			Warn.Println("Error Closing Default Storage ", stoperr)
-		}
-		os.Exit(1)
-	}()
+	Engine.onCloseMap = make(map[metainfo.Hash]chan struct{})
+	Engine.backgroundCtx, Engine.routineCancel = context.WithCancel(context.Background())
 
 	//Recover Torrents from Database
 	torlist, err := Engine.TorDb.GetTorrents()
@@ -249,7 +223,9 @@ func Initialize() {
 		Err.Fatalln("Error Recovering Torrents")
 	}
 	for _, eachtrnt := range torlist {
+		Engine.recoveryWG.Add(1)
 		go func(started bool, infohash metainfo.Hash) {
+			defer Engine.recoveryWG.Done()
 			AddfromSpec("", &torrent.TorrentSpec{InfoHash: infohash}, true, true)
 			if started {
 				StartTorrent("", infohash, true)
@@ -267,7 +243,10 @@ func Initialize() {
 		}(eachtrnt.Started, eachtrnt.Infohash)
 	}
 
-	go UpdateTrackers()
-	go TorrentRoutine()
+	Engine.routineWG.Add(1)
+	go func() {
+		defer Engine.routineWG.Done()
+		UpdateTrackers(Engine.backgroundCtx)
+	}()
 
 }

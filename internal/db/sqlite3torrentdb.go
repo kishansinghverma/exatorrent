@@ -34,13 +34,10 @@ func (db *Sqlite3Db) Open(fp string) {
 	}
 }
 
-func (db *Sqlite3Db) Close() {
+func (db *Sqlite3Db) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := db.Db.Close()
-	if err != nil {
-		DbL.Fatalln(err)
-	}
+	return db.Db.Close()
 }
 
 func (db *Sqlite3Db) Exists(ih metainfo.Hash) (ret bool) {

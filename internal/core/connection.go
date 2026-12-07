@@ -15,19 +15,52 @@ import (
 // Hub
 type Hub struct {
 	sync.RWMutex
-	Conns map[string]*UserConn
+	Conns    map[string]*UserConn
+	stopping bool
+	socketWG sync.WaitGroup
 }
 
-func (h *Hub) Add(Uc *UserConn) {
-	conn, ok := h.Conns[Uc.Username]
-	if ok && conn != nil {
+func (h *Hub) Add(Uc *UserConn) bool {
+	h.Lock()
+	if h.stopping {
+		h.Unlock()
+		return false
+	}
+	conn := h.Conns[Uc.Username]
+	h.Conns[Uc.Username] = Uc
+	h.socketWG.Add(1)
+	h.Unlock()
+	if conn != nil && conn != Uc {
 		conn.Close()
 	}
-	h.Lock()
-	h.Conns[Uc.Username] = Uc
-	h.Unlock()
 
 	Info.Printf("User %s (%s) Connected\n", Uc.Username, Uc.Conn.RemoteAddr().String())
+	return true
+}
+
+func (h *Hub) BeginShutdown() {
+	h.Lock()
+	h.stopping = true
+	h.Unlock()
+}
+
+func (h *Hub) CloseSocketsAndWait() {
+	h.RLock()
+	connections := make([]*UserConn, 0, len(h.Conns))
+	for _, conn := range h.Conns {
+		if conn != nil {
+			connections = append(connections, conn)
+		}
+	}
+	h.RUnlock()
+	for _, conn := range connections {
+		conn.Close()
+	}
+	h.socketWG.Wait()
+}
+
+func (h *Hub) SocketDone() {
+	h.socketWG.Done()
 }
 
 func (h *Hub) SendMsg(User string, Type string, State string, Resp string) {
@@ -97,6 +130,7 @@ var MainHub Hub = Hub{
 // UserConn
 type UserConn struct {
 	Sendmu    sync.Mutex
+	closeOnce sync.Once
 	Username  string
 	IsAdmin   bool
 	Time      time.Time
@@ -112,7 +146,6 @@ func NewUserConn(Username string, Conn *websocket.Conn, IsAdmin bool) (uc *UserC
 		IsAdmin:  IsAdmin,
 		Time:     time.Now(),
 	}
-	MainHub.Add(uc)
 	return
 }
 
@@ -150,10 +183,12 @@ func (uc *UserConn) StopStream() {
 }
 
 func (uc *UserConn) Close() {
-	uc.Sendmu.Lock()
-	_ = uc.Conn.Close()
-	uc.Sendmu.Unlock()
-	MainHub.Remove(uc)
+	uc.closeOnce.Do(func() {
+		uc.Sendmu.Lock()
+		_ = uc.Conn.Close()
+		uc.Sendmu.Unlock()
+		MainHub.Remove(uc)
+	})
 }
 
 func sendPostReq(h metainfo.Hash, url string, name string) {
@@ -177,7 +212,8 @@ func sendPostReq(h metainfo.Hash, url string, name string) {
 		return
 	}
 
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Post(url, "application/json", bytes.NewBuffer(jsonData))
 
 	if err != nil {
 		Warn.Println("POST Request failed to Send. Hook failed")
@@ -185,8 +221,14 @@ func sendPostReq(h metainfo.Hash, url string, name string) {
 		return
 	}
 
-	if resp != nil {
-		resp.Body.Close()
+	if resp == nil {
+		Warn.Println("POST Request failed to Send. Hook returned no response")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		Warn.Printf("POST Request failed. Hook returned HTTP status %s", resp.Status)
+		return
 	}
 
 	Info.Println("POST Request Sent. Hook Succeeded")

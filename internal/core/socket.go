@@ -5,12 +5,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/anacrolix/chansync"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anacrolix/torrent"
@@ -63,6 +63,26 @@ func SocketAPI(w http.ResponseWriter, r *http.Request) {
 	conn.SetPongHandler(func(string) error { _ = conn.SetReadDeadline(time.Now().Add(pongWait)); return nil })
 
 	Uc := NewUserConn(username, conn, admin)
+	if !MainHub.Add(Uc) {
+		_ = conn.Close()
+		return
+	}
+	mutationQueue := make(chan ConReq, 64)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		for req := range mutationQueue {
+			wshandler(Uc, &req)
+		}
+	}()
+	var handlerWG sync.WaitGroup
+	defer func() {
+		close(mutationQueue)
+		<-workerDone
+		handlerWG.Wait()
+		Uc.Close()
+		MainHub.SocketDone()
+	}()
 
 	// Ping Handler
 	go func() {
@@ -93,7 +113,6 @@ func SocketAPI(w http.ResponseWriter, r *http.Request) {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 				Warn.Printf("WebSocket Unexpected Close: %v", err)
 			}
-			Uc.Close()
 			return
 		}
 		var resp ConReq
@@ -102,7 +121,26 @@ func SocketAPI(w http.ResponseWriter, r *http.Request) {
 			_ = Uc.SendMsg("resp", "error", "incorrect request")
 			continue
 		}
-		go wshandler(Uc, &resp)
+		if isTorrentMutation(resp.Command) {
+			mutationQueue <- resp
+		} else {
+			handlerWG.Add(1)
+			go func(req ConReq) {
+				defer handlerWG.Done()
+				wshandler(Uc, &req)
+			}(resp)
+		}
+	}
+}
+
+func isTorrentMutation(command string) bool {
+	switch command {
+	case "starttorrent", "stoptorrent", "startfile", "stopfile", "deletefilepath", "deletetorrent",
+		"removetorrent", "abandontorrent", "verifytorrent", "toggletorrentlock", "addtrackerstotorrent",
+		"updateconfig", "changedataload", "stoponseedratio":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -314,49 +352,25 @@ func wshandler(uc *UserConn, req *ConReq) {
 				return
 			}
 			Configmu.Lock()
+			if err := newconfig.WriteConfig(); err != nil {
+				Configmu.Unlock()
+				Warn.Println("Error writing engine configuration:", err)
+				_ = uc.SendMsg("resp", "error", "config was not saved: "+err.Error())
+				return
+			}
 			if Engine.Econfig.ListenCompletion != newconfig.ListenCompletion {
 				if !newconfig.ListenCompletion {
-					for _, eachchan := range Engine.onCloseMap {
-						if eachchan != nil {
-							eachchan.Set()
-							eachchan.Clear()
-						}
-					}
+					cancelCompletionListeners()
 				} else {
 					trntlist := Engine.Torc.Torrents()
 					for _, eachtrnt := range trntlist {
 						if eachtrnt != nil {
-							infohash := eachtrnt.InfoHash()
-							go func(eachtrnt *torrent.Torrent) {
-								if _, ok := Engine.onCloseMap[infohash]; !ok {
-									c := eachtrnt.Complete().(*chansync.Flag)
-									Engine.onCloseMap[infohash] = c
-									Info.Println("Listening for Completion of Torrent ", infohash)
-									<-c.On()
-									delete(Engine.onCloseMap, infohash)
-
-									_, err := Engine.TorDb.GetTorrent(infohash)
-									if err != nil {
-										Info.Println(infohash, " Removed")
-									} else {
-										Info.Println(infohash, " Completed")
-										hpu := Engine.Econfig.GetHPU()
-										if hpu != "" {
-											trntname := ""
-											if eachtrnt != nil {
-												trntname = eachtrnt.Name()
-											}
-											sendPostReq(infohash, hpu, trntname)
-										}
-									}
-								}
-							}(eachtrnt)
+							listenForCompletion(eachtrnt)
 						}
 					}
 				}
 			}
 			Engine.Econfig = newconfig
-			_ = Engine.Econfig.WriteConfig()
 			Info.Println("Torrent Configuration has been Updated by ", uc.Username)
 			Configmu.Unlock()
 			_ = uc.SendMsg("resp", "success", "New Torrent Config File has been set successfully")
@@ -445,7 +459,7 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		case "trackerdbrefresh":
 			Info.Println("TrackerDB Refresh command has been issued by", uc.Username)
-			updatetrackers()
+			updatetrackers(Engine.backgroundCtx)
 			_ = uc.SendMsg("resp", "success", "Fetched Trackers from Tracker URLs and Updated TrackerDB")
 			return
 		case "stoponseedratio":
@@ -477,9 +491,9 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if req.Data2 == "true" {
-			go AddfromSpec(uc.Username, tspec, true, false)
+			AddfromSpecAsync(uc.Username, tspec, true, false)
 		} else {
-			go AddfromSpec(uc.Username, tspec, false, false)
+			AddfromSpecAsync(uc.Username, tspec, false, false)
 		}
 		_ = uc.SendMsgU("resp", "success", tspec.InfoHash.HexString(), "torrent spec added")
 		return
@@ -490,9 +504,9 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if req.Data2 == "true" {
-			go AddfromSpec(uc.Username, tspec, true, false)
+			AddfromSpecAsync(uc.Username, tspec, true, false)
 		} else {
-			go AddfromSpec(uc.Username, tspec, false, false)
+			AddfromSpecAsync(uc.Username, tspec, false, false)
 		}
 		_ = uc.SendMsgU("resp", "success", tspec.InfoHash.HexString(), "torrent spec added")
 		return
@@ -504,9 +518,9 @@ func wshandler(uc *UserConn, req *ConReq) {
 		}
 		tspec := &torrent.TorrentSpec{InfoHash: ih}
 		if req.Data2 == "true" {
-			go AddfromSpec(uc.Username, tspec, true, false)
+			AddfromSpecAsync(uc.Username, tspec, true, false)
 		} else {
-			go AddfromSpec(uc.Username, tspec, false, false)
+			AddfromSpecAsync(uc.Username, tspec, false, false)
 		}
 		_ = uc.SendMsgU("resp", "success", ih.HexString(), "torrent spec added")
 		return
@@ -517,10 +531,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if uc.IsAdmin && req.Aop == 1 {
-			go StartTorrent("", ih, false)
+			StartTorrent("", ih, false)
 			return
 		}
-		go StartTorrent(uc.Username, ih, false)
+		StartTorrent(uc.Username, ih, false)
 		return
 	case "stoptorrent":
 		ih, err := MetafromHex(req.Data1)
@@ -529,10 +543,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if uc.IsAdmin && req.Aop == 1 {
-			go StopTorrent("", ih)
+			StopTorrent("", ih)
 			return
 		}
-		go StopTorrent(uc.Username, ih)
+		StopTorrent(uc.Username, ih)
 		return
 	case "startfile":
 		if req.Data2 == "" {
@@ -545,10 +559,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if uc.IsAdmin && req.Aop == 1 {
-			go StartFile("", ih, req.Data2)
+			StartFile("", ih, req.Data2)
 			return
 		}
-		go StartFile(uc.Username, ih, req.Data2)
+		StartFile(uc.Username, ih, req.Data2)
 		return
 	case "stopfile":
 		if req.Data2 == "" {
@@ -561,10 +575,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if uc.IsAdmin && req.Aop == 1 {
-			go StopFile("", ih, req.Data2)
+			StopFile("", ih, req.Data2)
 			return
 		}
-		go StopFile(uc.Username, ih, req.Data2)
+		StopFile(uc.Username, ih, req.Data2)
 		return
 	case "deletefilepath":
 		if req.Data2 == "" {
@@ -577,10 +591,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if uc.IsAdmin && req.Aop == 1 {
-			go DeleteFilePath("", ih, req.Data2)
+			DeleteFilePath("", ih, req.Data2)
 			return
 		}
-		go DeleteFilePath(uc.Username, ih, req.Data2)
+		DeleteFilePath(uc.Username, ih, req.Data2)
 		return
 	case "deletetorrent":
 		ih, err := MetafromHex(req.Data1)
@@ -588,12 +602,12 @@ func wshandler(uc *UserConn, req *ConReq) {
 			_ = uc.SendMsg("resp", "error", "deletetorrent: infohash couldn't be parsed "+req.Data1)
 			return
 		}
+		uc.StopStream()
 		if uc.IsAdmin && req.Aop == 1 {
-			go DeleteTorrent("", ih)
+			DeleteTorrent("", ih)
 			return
 		}
-		go DeleteTorrent(uc.Username, ih)
-		uc.StopStream()
+		DeleteTorrent(uc.Username, ih)
 		return
 	case "removetorrent":
 		ih, err := MetafromHex(req.Data1)
@@ -602,10 +616,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if uc.IsAdmin && req.Aop == 1 {
-			go RemoveTorrent("", ih)
+			RemoveTorrent("", ih)
 			return
 		}
-		go RemoveTorrent(uc.Username, ih)
+		RemoveTorrent(uc.Username, ih)
 		return
 	case "abandontorrent":
 		ih, err := MetafromHex(req.Data1)
@@ -614,10 +628,10 @@ func wshandler(uc *UserConn, req *ConReq) {
 			return
 		}
 		if uc.IsAdmin && req.Aop == 1 {
-			go AbandonTorrent(req.Data2, ih)
+			AbandonTorrent(req.Data2, ih)
 			return
 		}
-		go AbandonTorrent(uc.Username, ih)
+		AbandonTorrent(uc.Username, ih)
 		return
 	case "verifytorrent":
 		ih, err := MetafromHex(req.Data1)
@@ -912,9 +926,9 @@ func wshandler(uc *UserConn, req *ConReq) {
 		}
 		Info.Println("Read ", trackerno, " Trackers from Trackerlist uploaded by ", uc.Username)
 		if uc.IsAdmin && req.Aop == 1 {
-			go AddTrackerstoTorrent("", ih, [][]string{al})
+			AddTrackerstoTorrent("", ih, [][]string{al})
 		} else {
-			go AddTrackerstoTorrent(uc.Username, ih, [][]string{al})
+			AddTrackerstoTorrent(uc.Username, ih, [][]string{al})
 		}
 		return
 	case "updatepw":

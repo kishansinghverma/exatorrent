@@ -3,11 +3,15 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,7 +54,6 @@ type TorConfig struct {
 	PeriodicallyAnnounceTorrentsToDht *bool
 	NoUpload                          *bool
 	DisableAggressiveUpload           *bool
-	Seed                              *bool
 	UploadLimiterLimit                *float64
 	UploadLimiterBurst                *int
 	DownloadLimiterLimit              *float64
@@ -90,6 +93,7 @@ type TorConfig struct {
 
 func (t *TorConfig) ToTorrentConfig() (tc *torrent.ClientConfig) {
 	tc = torrent.NewDefaultClientConfig()
+	tc.Seed = true // Keep completed torrents uploading while active.
 
 	tc.Logger = anaclog.Logger{}
 	tc.Logger.Handlers = []anaclog.Handler{anaclog.DiscardHandler} // Discard Logging of Torrent Client by Default
@@ -144,11 +148,6 @@ func (t *TorConfig) ToTorrentConfig() (tc *torrent.ClientConfig) {
 	if t.DisableAggressiveUpload != nil {
 		tc.DisableAggressiveUpload = *t.DisableAggressiveUpload
 		Info.Println("DisableAggressiveUpload of Torrent Client has been set to ", tc.DisableAggressiveUpload)
-	}
-
-	if t.Seed != nil {
-		tc.Seed = *t.Seed
-		Info.Println("Seed of Torrent Client has been set to ", tc.Seed)
 	}
 
 	if t.UploadLimiterLimit != nil && t.UploadLimiterBurst != nil {
@@ -359,8 +358,8 @@ type EngConfig struct {
 	DisAllowTrackersUser  bool `json:"disallowtrackersforuser"`  // If set to true , Remove all Trackers that is Added by User to magnet/torrent file. Also disallow adding trackers to torrent
 	DisAllowTrackersCache bool `json:"disallowtrackersforcache"` // If set to true , Remove all Trackers from Torrent File fetched from Online/Local Cache
 
-	GlobalSeedRatio     float64 `json:"globalseedratio"`        // Stops Torrent on Reaching Provided SeedRatio
-	SRRefresh           int64   `json:"seedratiocheckinterval"` // In Minutes
+	GlobalSeedRatio     float64 `json:"globalseedratio"`        // Used by the explicit admin seed-ratio action
+	SRRefresh           int64   `json:"seedratiocheckinterval"` // Retained for config compatibility
 	DontRemoveCacheInfo bool    `json:"dontremovecacheinfo"`    // When Torrent is Deleted from Storage, it's cache file(.torrent) from Local Cache is not Deleted
 
 	LockbyDefault bool `json:"lockbydefault"` // If set to true , locks every torrent on Add
@@ -418,16 +417,6 @@ func (ec *EngConfig) GetGSR() (ret float64) {
 	Configmu.Unlock()
 	return
 }
-func (ec *EngConfig) GetSRR() (ret int64) {
-	Configmu.Lock()
-	ret = ec.SRRefresh
-	if ret < 0 {
-		ret = 0
-	}
-	Configmu.Unlock()
-	return
-}
-
 func (ec *EngConfig) GetLBD() (ret bool) {
 	Configmu.Lock()
 	ret = ec.LockbyDefault
@@ -457,17 +446,75 @@ func (ec *EngConfig) GetNOC() (ret bool) {
 }
 
 func (ec *EngConfig) WriteConfig() (err error) {
-	_ = os.Remove(filepath.Join(Dirconfig.ConfigDir, "engconfig.json"))
-	f, err := os.OpenFile(filepath.Join(Dirconfig.ConfigDir, "engconfig.json"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0644)
+	if err = ec.Validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(ec, "", "\t")
 	if err != nil {
-		return
+		return err
 	}
-	jfile, _ := json.MarshalIndent(ec, "", "\t")
-	_, _ = f.Write(jfile)
+
+	path := filepath.Join(Dirconfig.ConfigDir, "engconfig.json")
+	f, err := os.CreateTemp(Dirconfig.ConfigDir, ".engconfig-*.tmp")
+	if err != nil {
+		return err
+	}
+	tempPath := f.Name()
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(tempPath)
+	}()
+	if err = f.Chmod(0644); err != nil {
+		return err
+	}
+	var n int
+	if n, err = f.Write(data); err != nil {
+		return err
+	} else if n != len(data) {
+		return io.ErrShortWrite
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
 	if err = f.Close(); err != nil {
-		return
+		return err
 	}
-	return
+	return os.Rename(tempPath, path)
+}
+
+func (ec *EngConfig) Validate() error {
+	if ec.TrackerRefresh <= 0 {
+		return fmt.Errorf("tracker refresh interval must be greater than zero")
+	}
+	if ec.GlobalSeedRatio < 0 || math.IsNaN(ec.GlobalSeedRatio) || math.IsInf(ec.GlobalSeedRatio, 0) {
+		return fmt.Errorf("global seed ratio must be a finite, non-negative number")
+	}
+	for _, value := range ec.TrackerListURLs {
+		if err := validateHTTPURL(value, false); err != nil {
+			return err
+		}
+	}
+	for _, value := range []string{ec.OnlineCacheURL, ec.HookPostURL} {
+		if err := validateHTTPURL(value, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateHTTPURL(value string, template bool) error {
+	if value == "" {
+		return nil
+	}
+	original := value
+	if template {
+		value = strings.ReplaceAll(value, "%s", "placeholder")
+	}
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("invalid HTTP URL %q", original)
+	}
+	return nil
 }
 
 func (ec *EngConfig) DRCI() (ret bool) {

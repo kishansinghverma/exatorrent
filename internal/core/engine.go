@@ -1,26 +1,39 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/anacrolix/chansync"
+	"sync"
 
 	"github.com/varbhat/exatorrent/internal/db"
 
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/storage"
 )
 
 type Eng struct {
 	Tconfig TorConfig
 	Econfig EngConfig
 
-	Torc *torrent.Client
+	Torc    *torrent.Client
+	Storage storage.ClientImplCloser
 
-	onCloseMap map[metainfo.Hash]*chansync.Flag
+	completionMu  sync.Mutex
+	shuttingDown  bool
+	onCloseMap    map[metainfo.Hash]chan struct{}
+	completionWG  sync.WaitGroup
+	backgroundCtx context.Context
+	routineCancel context.CancelFunc
+	routineWG     sync.WaitGroup
+	prepareOnce   sync.Once
+	prepareErr    error
+	recoveryWG    sync.WaitGroup
+	taskWG        sync.WaitGroup
 
 	PcDb      db.PcDb
 	TorDb     db.TorrentDb
@@ -29,6 +42,85 @@ type Eng struct {
 	LsDb      db.LockStateDb
 	UDb       db.UserDb
 	TUDb      db.TorrentUserDb
+}
+
+func AddfromSpecAsync(User string, spec *torrent.TorrentSpec, dontstart bool, nofsdb bool) {
+	goEngineTask(func() {
+		AddfromSpec(User, spec, dontstart, nofsdb)
+	})
+}
+
+func goEngineTask(task func()) {
+	Engine.taskWG.Add(1)
+	go func() {
+		defer Engine.taskWG.Done()
+		task()
+	}()
+}
+
+func BeginShutdown() {
+	Engine.completionMu.Lock()
+	Engine.shuttingDown = true
+	Engine.completionMu.Unlock()
+	cancelCompletionListeners()
+	MainHub.BeginShutdown()
+}
+
+func CloseWebSocketsAndWait() {
+	MainHub.CloseSocketsAndWait()
+}
+
+func PrepareShutdown() error {
+	BeginShutdown()
+	Engine.prepareOnce.Do(func() {
+		if Engine.routineCancel != nil {
+			Engine.routineCancel()
+		}
+		Engine.routineWG.Wait()
+		if Engine.Torc != nil {
+			Engine.prepareErr = errors.Join(Engine.Torc.Close()...)
+		}
+	})
+	return Engine.prepareErr
+}
+
+func Shutdown() error {
+	prepareErr := PrepareShutdown()
+	Engine.recoveryWG.Wait()
+	Engine.taskWG.Wait()
+	cancelCompletionListeners()
+	Engine.completionWG.Wait()
+
+	var errs []error
+	if prepareErr != nil {
+		errs = append(errs, prepareErr)
+	}
+	if Engine.Storage != nil {
+		if err := Engine.Storage.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close torrent storage: %w", err))
+		}
+	}
+	if Engine.PcDb != nil {
+		if err := Engine.PcDb.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close piece completion database: %w", err))
+		}
+	}
+	for _, database := range []struct {
+		name  string
+		close func() error
+	}{
+		{"torrent", Engine.TorDb.Close},
+		{"tracker", Engine.TrackerDB.Close},
+		{"torrent user", Engine.TUDb.Close},
+		{"file state", Engine.FsDb.Close},
+		{"lock state", Engine.LsDb.Close},
+		{"user", Engine.UDb.Close},
+	} {
+		if err := database.close(); err != nil {
+			errs = append(errs, fmt.Errorf("close %s database: %w", database.name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // AddfromSpec Adds Torrent by Torrent Spec
@@ -93,7 +185,7 @@ func AddfromSpec(User string, spec *torrent.TorrentSpec, dontstart bool, nofsdb 
 
 	var cancelled Mutbool
 
-	go func() {
+	goEngineTask(func() {
 		defer func() {
 			if err := recover(); err != nil {
 				Warn.Println(err)
@@ -151,7 +243,7 @@ func AddfromSpec(User string, spec *torrent.TorrentSpec, dontstart bool, nofsdb 
 			}
 		}
 
-	}()
+	})
 
 	select {
 	case <-Engine.Torc.Closed():
@@ -166,7 +258,7 @@ func AddfromSpec(User string, spec *torrent.TorrentSpec, dontstart bool, nofsdb 
 		Info.Println("Torrent ", ih, " is Loaded")
 		MainHub.SendMsgU(User, "nfn", ih.HexString(), "info", "Torrent is Loaded")
 		if !dontstart {
-			go StartTorrent(User, ih, nofsdb)
+			goEngineTask(func() { StartTorrent(User, ih, nofsdb) })
 		}
 		if !Engine.Econfig.GetDLC() {
 			AddMetaCache(ih, trnt.Metainfo())
@@ -228,33 +320,98 @@ func StartTorrent(User string, infohash metainfo.Hash, nofsdb bool) {
 	MainHub.SendMsgU(User, "resp", infohash.HexString(), "success", "Torrent Started")
 
 	if Engine.Econfig.GetListenC() {
-		go func() {
-			if _, ok := Engine.onCloseMap[infohash]; !ok {
-				c := trnt.Complete().(*chansync.Flag)
-				Engine.onCloseMap[infohash] = c
-				Info.Println("Listening for Completion of Torrent ", infohash)
-				<-c.On()
-				delete(Engine.onCloseMap, infohash)
+		listenForCompletion(trnt)
+	}
+}
 
-				_, err := Engine.TorDb.GetTorrent(infohash)
-				if err != nil {
-					Info.Println(infohash, " Removed")
-				} else {
-					Info.Println(infohash, " Completed")
-					if Engine.Econfig.GetNOC() {
-						MainHub.SendMsgU(User, "resp", infohash.HexString(), "success", "Torrent Completed")
-					}
-					hpu := Engine.Econfig.GetHPU()
-					if hpu != "" {
-						trntname := ""
-						if trnt != nil {
-							trntname = trnt.Name()
-						}
-						sendPostReq(infohash, hpu, trntname)
-					}
-				}
+func listenForCompletion(trnt *torrent.Torrent) {
+	if trnt == nil || trnt.Complete().Bool() {
+		return
+	}
+	select {
+	case <-trnt.Closed():
+		return
+	default:
+	}
+
+	infohash := trnt.InfoHash()
+	cancel := make(chan struct{})
+	Engine.completionMu.Lock()
+	if Engine.shuttingDown {
+		Engine.completionMu.Unlock()
+		return
+	}
+	if Engine.onCloseMap == nil {
+		Engine.onCloseMap = make(map[metainfo.Hash]chan struct{})
+	}
+	if _, exists := Engine.onCloseMap[infohash]; exists {
+		Engine.completionMu.Unlock()
+		return
+	}
+	Engine.onCloseMap[infohash] = cancel
+	Engine.completionWG.Add(1)
+	Engine.completionMu.Unlock()
+
+	complete := trnt.Complete().On()
+	go func() {
+		defer Engine.completionWG.Done()
+		select {
+		case <-cancel:
+			return
+		case <-trnt.Closed():
+			finishCompletionListener(infohash, cancel)
+			return
+		case <-complete:
+		}
+		if !finishCompletionListener(infohash, cancel) {
+			return
+		}
+		if _, err := Engine.TorDb.GetTorrent(infohash); err != nil {
+			Info.Println(infohash, " Removed")
+			return
+		}
+
+		Info.Println(infohash, " Completed")
+		if Engine.Econfig.GetNOC() {
+			for _, user := range Engine.TUDb.ListUsers(infohash) {
+				MainHub.SendMsgU(user, "resp", infohash.HexString(), "success", "Torrent Completed")
 			}
-		}()
+		}
+		if hookURL := Engine.Econfig.GetHPU(); hookURL != "" {
+			sendPostReq(infohash, hookURL, trnt.Name())
+		}
+	}()
+}
+
+func finishCompletionListener(infohash metainfo.Hash, cancel chan struct{}) bool {
+	Engine.completionMu.Lock()
+	defer Engine.completionMu.Unlock()
+	if Engine.onCloseMap[infohash] != cancel {
+		return false
+	}
+	delete(Engine.onCloseMap, infohash)
+	return true
+}
+
+func cancelCompletionListener(infohash metainfo.Hash) {
+	Engine.completionMu.Lock()
+	cancel, exists := Engine.onCloseMap[infohash]
+	if exists {
+		delete(Engine.onCloseMap, infohash)
+	}
+	Engine.completionMu.Unlock()
+	if exists {
+		close(cancel)
+	}
+}
+
+func cancelCompletionListeners() {
+	Engine.completionMu.Lock()
+	listeners := Engine.onCloseMap
+	Engine.onCloseMap = make(map[metainfo.Hash]chan struct{})
+	Engine.completionMu.Unlock()
+	for _, cancel := range listeners {
+		close(cancel)
 	}
 }
 
@@ -278,6 +435,7 @@ func StopTorrent(User string, infohash metainfo.Hash) {
 	if !t.Started {
 		MainHub.SendMsgU(User, "nfn", infohash.HexString(), "info", "Torrent Already Stopped !")
 		Warn.Println("Already stopped")
+		return
 	}
 
 	trnt, ok := Engine.Torc.Torrent(infohash)
@@ -330,13 +488,8 @@ func RemoveTorrent(User string, infohash metainfo.Hash) {
 		return
 	}
 
+	cancelCompletionListener(infohash)
 	trnt.Drop()
-
-	if Engine.Econfig.GetListenC() {
-		c := trnt.Complete().(*chansync.Flag)
-		c.Set()
-		c.Clear()
-	}
 
 	err := Engine.TorDb.Delete(infohash)
 	if err != nil {

@@ -28,13 +28,10 @@ func (db *SqliteLSDb) Open(fp string) {
 	}
 }
 
-func (db *SqliteLSDb) Close() {
+func (db *SqliteLSDb) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := db.Db.Close()
-	if err != nil {
-		DbL.Fatalln(err)
-	}
+	return db.Db.Close()
 }
 
 func (db *SqliteLSDb) Lock(m metainfo.Hash) (err error) {

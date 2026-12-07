@@ -32,13 +32,10 @@ func (db *SqliteTorrentUserDb) Open(fp string) {
 	}
 }
 
-func (db *SqliteTorrentUserDb) Close() {
+func (db *SqliteTorrentUserDb) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := db.Db.Close()
-	if err != nil {
-		DbL.Fatalln(err)
-	}
+	return db.Db.Close()
 }
 
 func (db *SqliteTorrentUserDb) Add(username string, ih metainfo.Hash) (err error) {

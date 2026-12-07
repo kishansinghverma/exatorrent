@@ -34,13 +34,10 @@ func (db *Sqlite3UserDb) Open(fp string) {
 	}
 }
 
-func (db *Sqlite3UserDb) Close() {
+func (db *Sqlite3UserDb) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := db.Db.Close()
-	if err != nil {
-		DbL.Fatalln(err)
-	}
+	return db.Db.Close()
 }
 
 func (db *Sqlite3UserDb) Add(Username string, Password string, UserType int) (err error) {

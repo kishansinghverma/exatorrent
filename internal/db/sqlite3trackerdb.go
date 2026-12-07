@@ -30,13 +30,10 @@ func (db *SqliteTdb) Open(fp string) {
 	}
 }
 
-func (db *SqliteTdb) Close() {
+func (db *SqliteTdb) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := db.Db.Close()
-	if err != nil {
-		DbL.Fatalln(err)
-	}
+	return db.Db.Close()
 }
 
 func (db *SqliteTdb) Add(url string) {

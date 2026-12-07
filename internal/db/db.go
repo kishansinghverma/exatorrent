@@ -29,7 +29,7 @@ func MetafromHex(infohash string) (h metainfo.Hash, err error) {
 
 type TorrentDb interface {
 	Open(string)
-	Close()
+	Close() error
 	Exists(metainfo.Hash) bool
 	Add(metainfo.Hash) error
 	Delete(metainfo.Hash) error
@@ -42,7 +42,7 @@ type TorrentDb interface {
 
 type TrackerDb interface {
 	Open(string)
-	Close()
+	Close() error
 	Add(string)
 	Delete(string)
 	DeleteN(int)
@@ -53,7 +53,7 @@ type TrackerDb interface {
 
 type FileStateDb interface {
 	Open(string)
-	Close()
+	Close() error
 	Add(string, metainfo.Hash) error
 	Get(metainfo.Hash) []string
 	Deletefile(string, metainfo.Hash) error
@@ -62,7 +62,7 @@ type FileStateDb interface {
 
 type LockStateDb interface {
 	Open(string)
-	Close()
+	Close() error
 	Lock(metainfo.Hash) error
 	Unlock(metainfo.Hash) error
 	IsLocked(string) bool
@@ -70,7 +70,7 @@ type LockStateDb interface {
 
 type UserDb interface {
 	Open(string)
-	Close()
+	Close() error
 	Add(string, string, int) error // Username , Password , Usertype
 	ChangeType(string, string) error
 	Delete(string) error
@@ -85,7 +85,7 @@ type UserDb interface {
 
 type TorrentUserDb interface {
 	Open(string)
-	Close()
+	Close() error
 	Add(string, metainfo.Hash) error
 	Remove(string, metainfo.Hash) error
 	RemoveAll(string) error
