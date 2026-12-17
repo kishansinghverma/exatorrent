@@ -1036,6 +1036,49 @@ func wshandler(uc *UserConn, req *ConReq) {
 		ret, _ := json.Marshal(DataMsg{Type: "networkstats", Data: nstats})
 		_ = uc.Send(ret)
 		return
+	case "syncfilejump":
+		ih, err := MetafromHex(req.Data1)
+		if err != nil {
+			_ = uc.SendMsg("resp", "error", "syncfilejump: infohash couldn't be parsed "+req.Data1)
+			return
+		}
+		if !uc.IsAdmin && !Engine.TUDb.HasUser(uc.Username, ih.HexString()) {
+			_ = uc.SendMsg("resp", "error", "torrent doesn't exist")
+			return
+		}
+		if req.Data2 != "" {
+			if err := FileJumpSync.StartFileSync(uc.Username, ih, req.Data2); err != nil {
+				_ = uc.SendMsg("resp", "error", err.Error())
+				return
+			}
+			_ = uc.SendMsgU("resp", "info", ih.HexString(), "Syncing "+filepath.Base(req.Data2)+" to FileJump")
+		} else {
+			if err := FileJumpSync.StartTorrentSync(uc.Username, ih); err != nil {
+				_ = uc.SendMsg("resp", "error", err.Error())
+				return
+			}
+			_ = uc.SendMsgU("resp", "info", ih.HexString(), "Syncing torrent to FileJump")
+		}
+		return
+	case "cancelsync":
+		ih, err := MetafromHex(req.Data1)
+		if err != nil {
+			_ = uc.SendMsg("resp", "error", "cancelsync: infohash couldn't be parsed "+req.Data1)
+			return
+		}
+		if !uc.IsAdmin && !Engine.TUDb.HasUser(uc.Username, ih.HexString()) {
+			_ = uc.SendMsg("resp", "error", "torrent doesn't exist")
+			return
+		}
+		if FileJumpSync.CancelSync(ih, req.Data2) {
+			_ = uc.SendMsgU("resp", "info", ih.HexString(), "FileJump sync canceled")
+		}
+		return
+	case "getsyncjobs":
+		jobs := FileJumpSync.SnapshotForUser(uc.Username, uc.IsAdmin)
+		ret, _ := json.Marshal(DataMsg{Type: "syncstatus", Data: jobs})
+		_ = uc.Send(ret)
+		return
 	default:
 		_ = uc.SendMsg("resp", "error", "invalid command")
 	}

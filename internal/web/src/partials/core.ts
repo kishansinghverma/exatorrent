@@ -18,6 +18,21 @@ export interface DlObject {
   seeding?: boolean;
 }
 
+export interface SyncJob {
+  key: string;
+  infohash: string;
+  path: string;
+  filename: string;
+  state: string;
+  bytessent: number;
+  totalbytes: number;
+  speedbps: number;
+  partsdone: number;
+  totalparts: number;
+  error?: string;
+  updatedat: number;
+}
+
 interface RespObject {
   type: string;
   state: string;
@@ -127,6 +142,7 @@ export const downloadslist: Writable<{ has: boolean; data: DlObject[] }> = writa
   has: false,
   data: []
 });
+export const syncjobs: Writable<Record<string, SyncJob>> = writable({});
 export const torrentinfo: Writable<DlObject> = writable({} as DlObject);
 export const istrntlocked: Writable<boolean> = writable(false);
 export const resplist: Writable<{ has: boolean; data: RespObject[] }> = writable({
@@ -199,6 +215,7 @@ const addDownloadRates = (torrents: DlObject[]) => {
 const clearConnectionData = () => {
   torrentRateSamples.clear();
   downloadslist.set({ has: false, data: [] });
+  syncjobs.set({});
   torrentinfo.set({} as DlObject);
   istrntlocked.set(false);
   resplist.set({ has: false, data: [] });
@@ -543,6 +560,16 @@ export let SocketHandler = (event: MessageEvent) => {
         nooftrackersintrackerdb.set(0);
       }
       break;
+    case 'syncstatus': {
+      const next: Record<string, SyncJob> = {};
+      if (Array.isArray(msg.data)) {
+        for (const job of msg.data as SyncJob[]) {
+          if (job?.key) next[job.key] = job;
+        }
+      }
+      syncjobs.set(next);
+      break;
+    }
   }
 };
 
