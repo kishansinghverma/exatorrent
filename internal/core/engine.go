@@ -23,11 +23,13 @@ type Eng struct {
 	Torc    *torrent.Client
 	Storage storage.ClientImplCloser
 
-	completionMu  sync.Mutex
-	shuttingDown  bool
-	onCloseMap    map[metainfo.Hash]chan struct{}
-	completionWG  sync.WaitGroup
-	backgroundCtx context.Context
+	completionMu    sync.Mutex
+	shuttingDown    bool
+	onCloseMap      map[metainfo.Hash]chan struct{}
+	completionWG    sync.WaitGroup
+	downloadQueueMu sync.Mutex
+	downloadQueue   []metainfo.Hash
+	backgroundCtx   context.Context
 	routineCancel context.CancelFunc
 	routineWG     sync.WaitGroup
 	prepareOnce   sync.Once
@@ -295,14 +297,26 @@ func StartTorrent(User string, infohash metainfo.Hash, nofsdb bool) {
 		return
 	}
 
-	if trnt.Info() != nil {
-		trnt.DownloadAll()
-	} else {
+	if trnt.Info() == nil {
 		Warn.Println("Torrent couldn't be Started Because Metainfo is not yet loaded")
 		MainHub.SendMsgU(User, "nfn", infohash.HexString(), "error", "Torrent couldn't be Started Because Metainfo is not yet loaded")
 		return
 	}
+
+	maxActive := Engine.Econfig.GetMAD()
+	Engine.downloadQueueMu.Lock()
+	if maxActive > 0 && !t.Started && trnt.BytesMissing() > 0 && countActiveDownloads() >= maxActive {
+		pos := enqueueDownloadLocked(infohash)
+		trnt.CancelPieces(0, trnt.NumPieces())
+		Engine.downloadQueueMu.Unlock()
+		Info.Printf("Torrent %s queued (#%d); active download limit (%d) reached\n", infohash, pos, maxActive)
+		MainHub.SendMsgU(User, "resp", infohash.HexString(), "info", fmt.Sprintf("Torrent queued (#%d) — waiting for a download slot", pos))
+		return
+	}
+	dequeueDownloadLocked(infohash)
+	trnt.DownloadAll()
 	err = Engine.TorDb.Start(infohash)
+	Engine.downloadQueueMu.Unlock()
 	if err != nil {
 		Warn.Println(err)
 		MainHub.SendMsgU(User, "nfn", infohash.HexString(), "error", "Torrent couldn't be Started")
@@ -319,8 +333,77 @@ func StartTorrent(User string, infohash metainfo.Hash, nofsdb bool) {
 	Info.Println("Torrent ", infohash, " Started by ", User)
 	MainHub.SendMsgU(User, "resp", infohash.HexString(), "success", "Torrent Started")
 
-	if Engine.Econfig.GetListenC() {
+	if Engine.Econfig.GetListenC() || maxActive > 0 || FileJumpSync.HasWaitingJobs(infohash) {
 		listenForCompletion(trnt)
+	}
+}
+
+func countActiveDownloads() int {
+	if Engine.Torc == nil {
+		return 0
+	}
+	active := 0
+	for _, t := range Engine.Torc.Torrents() {
+		if t != nil && t.Info() != nil && Engine.TorDb.HasStarted(t.InfoHash().HexString()) && t.BytesMissing() > 0 {
+			active++
+		}
+	}
+	return active
+}
+
+func isTorrentQueued(ih metainfo.Hash) bool {
+	Engine.downloadQueueMu.Lock()
+	defer Engine.downloadQueueMu.Unlock()
+	for _, queued := range Engine.downloadQueue {
+		if queued == ih {
+			return true
+		}
+	}
+	return false
+}
+
+func enqueueDownloadLocked(ih metainfo.Hash) int {
+	for idx, queued := range Engine.downloadQueue {
+		if queued == ih {
+			return idx + 1
+		}
+	}
+	Engine.downloadQueue = append(Engine.downloadQueue, ih)
+	return len(Engine.downloadQueue)
+}
+
+func dequeueDownloadLocked(ih metainfo.Hash) bool {
+	for idx, queued := range Engine.downloadQueue {
+		if queued == ih {
+			Engine.downloadQueue = append(Engine.downloadQueue[:idx], Engine.downloadQueue[idx+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+func dequeueDownload(ih metainfo.Hash) bool {
+	Engine.downloadQueueMu.Lock()
+	defer Engine.downloadQueueMu.Unlock()
+	return dequeueDownloadLocked(ih)
+}
+
+func promoteQueuedDownloads() {
+	for {
+		maxActive := Engine.Econfig.GetMAD()
+		Engine.downloadQueueMu.Lock()
+		if len(Engine.downloadQueue) == 0 || (maxActive > 0 && countActiveDownloads() >= maxActive) {
+			Engine.downloadQueueMu.Unlock()
+			return
+		}
+		next := Engine.downloadQueue[0]
+		Engine.downloadQueue = Engine.downloadQueue[1:]
+		Engine.downloadQueueMu.Unlock()
+
+		StartTorrent("", next, false)
+		if isTorrentQueued(next) {
+			return
+		}
 	}
 }
 
@@ -372,14 +455,18 @@ func listenForCompletion(trnt *torrent.Torrent) {
 		}
 
 		Info.Println(infohash, " Completed")
-		if Engine.Econfig.GetNOC() {
-			for _, user := range Engine.TUDb.ListUsers(infohash) {
-				MainHub.SendMsgU(user, "resp", infohash.HexString(), "success", "Torrent Completed")
+		if Engine.Econfig.GetListenC() {
+			if Engine.Econfig.GetNOC() {
+				for _, user := range Engine.TUDb.ListUsers(infohash) {
+					MainHub.SendMsgU(user, "resp", infohash.HexString(), "success", "Torrent Completed")
+				}
+			}
+			if hookURL := Engine.Econfig.GetHPU(); hookURL != "" {
+				sendPostReq(infohash, hookURL, trnt.Name())
 			}
 		}
-		if hookURL := Engine.Econfig.GetHPU(); hookURL != "" {
-			sendPostReq(infohash, hookURL, trnt.Name())
-		}
+		goEngineTask(promoteQueuedDownloads)
+		goEngineTask(func() { FileJumpSync.OnTorrentComplete(infohash) })
 	}()
 }
 
@@ -433,6 +520,10 @@ func StopTorrent(User string, infohash metainfo.Hash) {
 		return
 	}
 	if !t.Started {
+		if dequeueDownload(infohash) {
+			MainHub.SendMsgU(User, "resp", infohash.HexString(), "success", "Removed from download queue")
+			return
+		}
 		MainHub.SendMsgU(User, "nfn", infohash.HexString(), "info", "Torrent Already Stopped !")
 		Warn.Println("Already stopped")
 		return
@@ -467,6 +558,7 @@ func StopTorrent(User string, infohash metainfo.Hash) {
 
 	Info.Println("Torrent ", infohash, " Stopped by ", User)
 	MainHub.SendMsgU(User, "resp", infohash.HexString(), "success", "Torrent Stopped")
+	goEngineTask(promoteQueuedDownloads)
 }
 
 // RemoveTorrent Removes Torrent from Torrent Client
@@ -489,6 +581,8 @@ func RemoveTorrent(User string, infohash metainfo.Hash) {
 	}
 
 	cancelCompletionListener(infohash)
+	dequeueDownload(infohash)
+	FileJumpSync.CancelSync(infohash, "")
 	trnt.Drop()
 
 	err := Engine.TorDb.Delete(infohash)
@@ -503,6 +597,7 @@ func RemoveTorrent(User string, infohash metainfo.Hash) {
 	}
 	Info.Println("Torrent ", infohash, " Removed by ", User)
 	MainHub.SendMsgU(User, "resp", infohash.HexString(), "success", "Torrent Removed")
+	goEngineTask(promoteQueuedDownloads)
 }
 
 // DeleteTorrent in addition to Removing Torrent from Client also Deletes it from Storage

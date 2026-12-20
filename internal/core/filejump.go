@@ -46,6 +46,8 @@ type SyncJob struct {
 }
 
 type syncJobRecord struct {
+	username  string
+	promoting bool
 	job       SyncJob
 	bytesSent atomic.Int64
 	partsDone atomic.Int32
@@ -66,6 +68,12 @@ type fileJumpFolder struct {
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	ParentID *int64 `json:"parent_id"`
+}
+
+type fileJumpFile struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 type fileJumpPagination struct {
@@ -135,17 +143,53 @@ func syncJobKey(infohash string, filePath string) string { return infohash + "|"
 
 func fileJumpTokenFromEnv() string { return strings.TrimSpace(os.Getenv("FILEJUMP_TOKEN")) }
 
-// StartFileSync starts a background FileJump fast upload for one completed torrent file.
+// StartFileSync starts a background FileJump fast upload for a torrent file,
+// or queues it to start automatically once the file finishes downloading.
 func (m *SyncManager) StartFileSync(username string, ih metainfo.Hash, filePath string) error {
 	cleanPath, err := normalizeRelativeTorrentPath(filePath)
 	if err != nil {
 		return err
 	}
+	if fileJumpTokenFromEnv() == "" {
+		return errors.New("FILEJUMP_TOKEN is not configured")
+	}
+	if Engine.Torc != nil {
+		if t, ok := Engine.Torc.Torrent(ih); ok && t != nil && t.Info() != nil {
+			for _, f := range t.Files() {
+				if f != nil && f.Path() == cleanPath && f.BytesCompleted() < f.Length() {
+					m.queueWaitingJob(username, ih, cleanPath, filepath.Base(cleanPath), f.Length())
+					listenForCompletion(t)
+					return nil
+				}
+			}
+		}
+	}
 	return m.startTargets(username, ih, []string{cleanPath}, false)
 }
 
-// StartTorrentSync starts background FileJump fast uploads for all completed files of a torrent.
+// StartTorrentSync starts background FileJump fast uploads for a completed torrent,
+// or queues a waiting job to start automatically once the torrent finishes downloading.
 func (m *SyncManager) StartTorrentSync(username string, ih metainfo.Hash) error {
+	if fileJumpTokenFromEnv() == "" {
+		return errors.New("FILEJUMP_TOKEN is not configured")
+	}
+	if Engine.Torc != nil {
+		if t, ok := Engine.Torc.Torrent(ih); ok && t != nil && (t.Info() == nil || t.BytesMissing() > 0) {
+			name := t.Name()
+			if name == "" {
+				name = ih.HexString()
+			}
+			var total int64
+			if t.Info() != nil {
+				total = t.Length()
+			}
+			m.queueWaitingJob(username, ih, "", name, total)
+			if t.Info() != nil {
+				listenForCompletion(t)
+			}
+			return nil
+		}
+	}
 	targets, err := collectCompletedTorrentFiles(ih)
 	if err != nil {
 		return err
@@ -156,31 +200,146 @@ func (m *SyncManager) StartTorrentSync(username string, ih metainfo.Hash) error 
 	return m.startTargets(username, ih, targets, true)
 }
 
+func (m *SyncManager) queueWaitingJob(username string, ih metainfo.Hash, relPath string, filename string, totalBytes int64) {
+	ihHex := ih.HexString()
+	key := syncJobKey(ihHex, relPath)
+
+	m.mu.Lock()
+	if existing, ok := m.jobs[key]; ok && (existing.job.State == "waiting" || existing.job.State == "queued" || existing.job.State == "uploading") {
+		m.mu.Unlock()
+		return
+	}
+	m.jobs[key] = &syncJobRecord{
+		username: username,
+		job: SyncJob{
+			Key:        key,
+			Infohash:   ihHex,
+			Path:       relPath,
+			Filename:   filename,
+			State:      "waiting",
+			TotalBytes: totalBytes,
+			UpdatedAt:  time.Now().UnixMilli(),
+		},
+	}
+	m.mu.Unlock()
+
+	m.ensureTicker()
+	m.broadcastSnapshot()
+}
+
+// IsWaiting reports whether the job for infohash/filePath is waiting for download completion.
+func (m *SyncManager) IsWaiting(ih metainfo.Hash, filePath string) bool {
+	relPath := ""
+	if filePath != "" {
+		clean, err := normalizeRelativeTorrentPath(filePath)
+		if err != nil {
+			return false
+		}
+		relPath = clean
+	}
+	key := syncJobKey(ih.HexString(), relPath)
+	m.mu.RLock()
+	rec, ok := m.jobs[key]
+	waiting := ok && rec.job.State == "waiting"
+	m.mu.RUnlock()
+	return waiting
+}
+
+// HasWaitingJobs reports whether any FileJump upload jobs for infohash are waiting on download completion.
+func (m *SyncManager) HasWaitingJobs(ih metainfo.Hash) bool {
+	ihHex := ih.HexString()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, rec := range m.jobs {
+		if rec.job.Infohash == ihHex && rec.job.State == "waiting" {
+			return true
+		}
+	}
+	return false
+}
+
+// OnTorrentComplete promotes any waiting FileJump upload jobs belonging to infohash.
+func (m *SyncManager) OnTorrentComplete(ih metainfo.Hash) {
+	ihHex := ih.HexString()
+	m.mu.RLock()
+	var ready []struct {
+		username string
+		path     string
+	}
+	for _, rec := range m.jobs {
+		if rec.job.Infohash == ihHex && rec.job.State == "waiting" {
+			ready = append(ready, struct {
+				username string
+				path     string
+			}{username: rec.username, path: rec.job.Path})
+		}
+	}
+	m.mu.RUnlock()
+	for _, item := range ready {
+		m.promoteWaitingJob(ih, item.username, item.path)
+	}
+}
+
+func (m *SyncManager) promoteWaitingJob(ih metainfo.Hash, username string, relPath string) {
+	ihHex := ih.HexString()
+	key := syncJobKey(ihHex, relPath)
+
+	m.mu.Lock()
+	rec, ok := m.jobs[key]
+	if !ok || rec.job.State != "waiting" || rec.promoting {
+		m.mu.Unlock()
+		return
+	}
+	rec.promoting = true
+	if relPath == "" {
+		delete(m.jobs, key)
+	}
+	m.mu.Unlock()
+
+	var err error
+	if relPath == "" {
+		err = m.StartTorrentSync(username, ih)
+	} else {
+		err = m.startTargets(username, ih, []string{relPath}, false)
+	}
+	if err != nil {
+		m.mu.Lock()
+		if cur, exists := m.jobs[key]; exists && cur == rec {
+			cur.promoting = false
+		}
+		m.mu.Unlock()
+		sendSyncToast(username, ihHex, "error", fmt.Sprintf("Queued FileJump upload failed to start: %v", err))
+		m.broadcastSnapshot()
+	}
+}
+
 func (m *SyncManager) startTargets(username string, ih metainfo.Hash, targets []string, torrentBatch bool) error {
 	token := fileJumpTokenFromEnv()
 	if token == "" {
 		return errors.New("FILEJUMP_TOKEN is not configured")
 	}
 
-	ihHex := ih.HexString()
-	resolved := make([]struct {
+	type resolvedItem struct {
 		relPath string
 		absPath string
 		size    int64
 		mtimeMs int64
-	}, 0, len(targets))
+	}
+	type syncTask struct {
+		rec  *syncJobRecord
+		item resolvedItem
+		ctx  context.Context
+	}
+
+	ihHex := ih.HexString()
+	resolved := make([]resolvedItem, 0, len(targets))
 
 	for _, rel := range targets {
 		absPath, info, err := resolveCompletedTorrentFile(ihHex, rel)
 		if err != nil {
 			return err
 		}
-		resolved = append(resolved, struct {
-			relPath string
-			absPath string
-			size    int64
-			mtimeMs int64
-		}{
+		resolved = append(resolved, resolvedItem{
 			relPath: rel,
 			absPath: absPath,
 			size:    info.Size(),
@@ -193,20 +352,26 @@ func (m *SyncManager) startTargets(username string, ih metainfo.Hash, targets []
 		baseCtx = context.Background()
 	}
 
-	records := make([]*syncJobRecord, 0, len(resolved))
+	tasks := make([]syncTask, 0, len(resolved))
 	m.mu.Lock()
 	for _, item := range resolved {
 		key := syncJobKey(ihHex, item.relPath)
-		if existing, ok := m.jobs[key]; ok && (existing.job.State == "queued" || existing.job.State == "uploading") {
-			if !torrentBatch {
-				m.mu.Unlock()
-				return fmt.Errorf("%s is already syncing", filepath.Base(item.relPath))
+		if existing, ok := m.jobs[key]; ok {
+			if existing.job.State == "queued" || existing.job.State == "uploading" {
+				if !torrentBatch {
+					m.mu.Unlock()
+					return fmt.Errorf("%s is already syncing", filepath.Base(item.relPath))
+				}
+				continue
 			}
-			continue
+			if torrentBatch && existing.job.State == "completed" && existing.job.TotalBytes == item.size {
+				continue
+			}
 		}
 		ctx, cancel := context.WithCancel(baseCtx)
 		rec := &syncJobRecord{
-			cancel: cancel,
+			username: username,
+			cancel:   cancel,
 			job: SyncJob{
 				Key:        key,
 				Infohash:   ihHex,
@@ -218,24 +383,12 @@ func (m *SyncManager) startTargets(username string, ih metainfo.Hash, targets []
 			},
 		}
 		m.jobs[key] = rec
-		records = append(records, rec)
-		_ = ctx
-		cancel() // replaced right below per actual execution context
+		tasks = append(tasks, syncTask{rec: rec, item: item, ctx: ctx})
 	}
 	m.mu.Unlock()
 
-	if len(records) == 0 {
-		return errors.New("all completed files are already syncing")
-	}
-
-	// Create per-record execution contexts so each file can be canceled individually.
-	ctxs := make([]context.Context, len(records))
-	for i, rec := range records {
-		ctx, cancel := context.WithCancel(baseCtx)
-		m.mu.Lock()
-		rec.cancel = cancel
-		m.mu.Unlock()
-		ctxs[i] = ctx
+	if len(tasks) == 0 {
+		return errors.New("all completed files are already synced or syncing")
 	}
 
 	m.ensureTicker()
@@ -247,16 +400,18 @@ func (m *SyncManager) startTargets(username string, ih metainfo.Hash, targets []
 		var totalUploaded int64
 		var batchErr error
 		completedCount := 0
+		skippedCount := 0
 
-		for i, rec := range records {
-			if err := ctxs[i].Err(); err != nil {
+		for _, task := range tasks {
+			rec := task.rec
+			if err := task.ctx.Err(); err != nil {
 				m.finishJob(rec, "canceled", 0, "sync canceled")
 				rec.cancel()
 				continue
 			}
 
 			fileStart := time.Now()
-			err := m.runSingleFileSync(ctxs[i], client, rec, resolved[i].absPath, resolved[i].size, resolved[i].mtimeMs)
+			skipped, err := m.runSingleFileSync(task.ctx, client, rec, task.item.absPath, task.item.size, task.item.mtimeMs)
 			rec.cancel()
 
 			if err != nil {
@@ -273,13 +428,22 @@ func (m *SyncManager) startTargets(username string, ih metainfo.Hash, targets []
 				continue
 			}
 
+			if skipped {
+				m.finishJob(rec, "completed", 0, "")
+				skippedCount++
+				if !torrentBatch {
+					sendSyncToast(username, ihHex, "success", fmt.Sprintf("%s is already on FileJump (skipped)", rec.job.Filename))
+				}
+				continue
+			}
+
 			elapsed := time.Since(fileStart).Seconds()
 			if elapsed <= 0 {
 				elapsed = 0.001
 			}
-			avgSpeed := int64(float64(resolved[i].size) / elapsed)
+			avgSpeed := int64(float64(task.item.size) / elapsed)
 			m.finishJob(rec, "completed", avgSpeed, "")
-			totalUploaded += resolved[i].size
+			totalUploaded += task.item.size
 			completedCount++
 
 			if !torrentBatch {
@@ -288,15 +452,21 @@ func (m *SyncManager) startTargets(username string, ih metainfo.Hash, targets []
 		}
 
 		if torrentBatch {
-			if completedCount > 0 && batchErr == nil {
+			if batchErr != nil {
+				sendSyncToast(username, ihHex, "error", fmt.Sprintf("FileJump sync completed %d/%d file(s); error: %v", completedCount, len(tasks), batchErr))
+			} else if completedCount > 0 {
 				elapsed := time.Since(startedAt).Seconds()
 				if elapsed <= 0 {
 					elapsed = 0.001
 				}
 				avgMBs := float64(totalUploaded) / 1e6 / elapsed
-				sendSyncToast(username, ihHex, "success", fmt.Sprintf("Synced %d file(s) to FileJump (avg %.2f MB/s)", completedCount, avgMBs))
-			} else if batchErr != nil {
-				sendSyncToast(username, ihHex, "error", fmt.Sprintf("FileJump sync completed %d/%d file(s); error: %v", completedCount, len(records), batchErr))
+				if skippedCount > 0 {
+					sendSyncToast(username, ihHex, "success", fmt.Sprintf("Synced %d file(s) to FileJump, skipped %d already synced (avg %.2f MB/s)", completedCount, skippedCount, avgMBs))
+				} else {
+					sendSyncToast(username, ihHex, "success", fmt.Sprintf("Synced %d file(s) to FileJump (avg %.2f MB/s)", completedCount, avgMBs))
+				}
+			} else if skippedCount > 0 {
+				sendSyncToast(username, ihHex, "success", fmt.Sprintf("%d file(s) already on FileJump (skipped)", skippedCount))
 			}
 		}
 		m.broadcastSnapshot()
@@ -304,16 +474,26 @@ func (m *SyncManager) startTargets(username string, ih metainfo.Hash, targets []
 	return nil
 }
 
-// CancelSync cancels an active FileJump upload for the specified file (or all files of infohash when filePath is empty).
+// CancelSync cancels an active or waiting FileJump upload for the specified file (or all files of infohash when filePath is empty).
 func (m *SyncManager) CancelSync(ih metainfo.Hash, filePath string) bool {
 	ihHex := ih.HexString()
-	m.mu.RLock()
+	m.mu.Lock()
 	var cancels []context.CancelFunc
+	canceledWaiting := false
+	now := time.Now().UnixMilli()
 	for _, rec := range m.jobs {
 		if rec.job.Infohash != ihHex {
 			continue
 		}
 		if filePath != "" && rec.job.Path != filePath {
+			continue
+		}
+		if rec.job.State == "waiting" {
+			rec.job.State = "canceled"
+			rec.job.SpeedBps = 0
+			rec.job.Error = "sync canceled"
+			rec.job.UpdatedAt = now
+			canceledWaiting = true
 			continue
 		}
 		if rec.job.State == "queued" || rec.job.State == "uploading" {
@@ -322,12 +502,15 @@ func (m *SyncManager) CancelSync(ih metainfo.Hash, filePath string) bool {
 			}
 		}
 	}
-	m.mu.RUnlock()
+	m.mu.Unlock()
 
 	for _, cancel := range cancels {
 		cancel()
 	}
-	return len(cancels) > 0
+	if canceledWaiting {
+		m.broadcastSnapshot()
+	}
+	return len(cancels) > 0 || canceledWaiting
 }
 
 // SnapshotForUser returns sync jobs visible to the requesting user.
@@ -351,11 +534,19 @@ func (m *SyncManager) SnapshotForUser(username string, isAdmin bool) []SyncJob {
 	return out
 }
 
-func (m *SyncManager) runSingleFileSync(ctx context.Context, client *fileJumpClient, rec *syncJobRecord, absPath string, fileSize int64, mtimeMs int64) error {
+func (m *SyncManager) runSingleFileSync(ctx context.Context, client *fileJumpClient, rec *syncJobRecord, absPath string, fileSize int64, mtimeMs int64) (bool, error) {
 	folderSegments := buildFileJumpFolderSegments(rec.job.Path)
 	folderID, err := client.ensureFolderPath(ctx, folderSegments)
 	if err != nil {
-		return err
+		return false, err
+	}
+
+	exists, err := client.findExistingFile(ctx, folderID, filepath.Base(absPath), fileSize)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		return true, nil
 	}
 
 	m.mu.Lock()
@@ -364,7 +555,7 @@ func (m *SyncManager) runSingleFileSync(ctx context.Context, client *fileJumpCli
 	m.mu.Unlock()
 	m.broadcastSnapshot()
 
-	return client.uploadFile(ctx, absPath, fileSize, mtimeMs, folderID, func(totalParts int) {
+	return false, client.uploadFile(ctx, absPath, fileSize, mtimeMs, folderID, func(totalParts int) {
 		m.mu.Lock()
 		rec.job.TotalParts = totalParts
 		m.mu.Unlock()
@@ -413,6 +604,7 @@ func (m *SyncManager) ensureTicker() {
 			at    time.Time
 		}
 		samples := make(map[string]sample)
+		lastWaitCheck := time.Time{}
 		tick := time.NewTicker(750 * time.Millisecond)
 		defer tick.Stop()
 
@@ -428,9 +620,29 @@ func (m *SyncManager) ensureTicker() {
 			case <-tick.C:
 				now := time.Now()
 				active := false
+				checkWaiting := now.Sub(lastWaitCheck) >= 1500*time.Millisecond
+				if checkWaiting {
+					lastWaitCheck = now
+				}
+				var waitingItems []struct {
+					infohash string
+					username string
+					path     string
+				}
 
 				m.mu.Lock()
 				for key, rec := range m.jobs {
+					if rec.job.State == "waiting" {
+						active = true
+						if checkWaiting {
+							waitingItems = append(waitingItems, struct {
+								infohash string
+								username string
+								path     string
+							}{infohash: rec.job.Infohash, username: rec.username, path: rec.job.Path})
+						}
+						continue
+					}
 					if rec.job.State != "uploading" && rec.job.State != "queued" {
 						delete(samples, key)
 						continue
@@ -457,6 +669,22 @@ func (m *SyncManager) ensureTicker() {
 					}
 				}
 				m.mu.Unlock()
+
+				for _, item := range waitingItems {
+					ih, err := MetafromHex(item.infohash)
+					if err != nil {
+						continue
+					}
+					if item.path == "" {
+						if Engine.Torc != nil {
+							if t, ok := Engine.Torc.Torrent(ih); ok && t != nil && t.Info() != nil && t.BytesMissing() == 0 {
+								goEngineTask(func() { m.promoteWaitingJob(ih, item.username, "") })
+							}
+						}
+					} else if _, _, err := resolveCompletedTorrentFile(item.infohash, item.path); err == nil {
+						goEngineTask(func() { m.promoteWaitingJob(ih, item.username, item.path) })
+					}
+				}
 
 				m.broadcastSnapshot()
 				if !active {
@@ -661,6 +889,52 @@ func (c *fileJumpClient) listFolders(ctx context.Context, parentID int64) ([]fil
 		if len(env.Data) > 0 && string(env.Data) != "null" {
 			if err := json.Unmarshal(env.Data, &batch); err != nil {
 				return nil, fmt.Errorf("decode FileJump folder batch: %w", err)
+			}
+		}
+		all = append(all, batch...)
+		if env.Pagination == nil || env.Pagination.CurrentPage >= env.Pagination.LastPage {
+			break
+		}
+		page++
+	}
+	return all, nil
+}
+
+func (c *fileJumpClient) findExistingFile(ctx context.Context, folderID int64, fileName string, fileSize int64) (bool, error) {
+	files, err := c.listFiles(ctx, folderID)
+	if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if f.Name == fileName && f.Size == fileSize {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (c *fileJumpClient) listFiles(ctx context.Context, folderID int64) ([]fileJumpFile, error) {
+	var all []fileJumpFile
+	page := 1
+	for {
+		q := url.Values{}
+		q.Set("per_page", "100")
+		q.Set("page", strconv.Itoa(page))
+		if folderID > 0 {
+			q.Set("folder_id", strconv.FormatInt(folderID, 10))
+		}
+		raw, err := c.doJSON(ctx, http.MethodGet, "/api/files?"+q.Encode(), nil, "")
+		if err != nil {
+			return nil, fmt.Errorf("list FileJump files: %w", err)
+		}
+		var env fileJumpEnvelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, fmt.Errorf("decode FileJump files: %w", err)
+		}
+		var batch []fileJumpFile
+		if len(env.Data) > 0 && string(env.Data) != "null" {
+			if err := json.Unmarshal(env.Data, &batch); err != nil {
+				return nil, fmt.Errorf("decode FileJump file batch: %w", err)
 			}
 		}
 		all = append(all, batch...)

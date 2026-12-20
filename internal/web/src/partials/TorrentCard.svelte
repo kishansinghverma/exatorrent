@@ -9,6 +9,7 @@
   export let downloadrate: number | undefined;
   export let bytesmissing: number | undefined = 0;
   export let length: number | undefined = 0;
+  export let queued: boolean | undefined = false;
   export let seeding: boolean | undefined = false;
   export let isTorrentPage: boolean = false;
   export let locked: boolean = false;
@@ -34,7 +35,7 @@
 <div class="surface torrent-card">
   <div class="torrent-card-header">
     <div class="torrent-meta">
-      <span class="status-badge" class:active={state === 'active'} class:loading={state === 'loading'}>{state === 'active' ? (seeding ? 'Seeding' : 'Downloading') : state === 'inactive' ? 'Paused' : state === 'loading' ? 'Fetching metadata' : state === 'removed' ? 'Removed' : 'Loading'}</span>
+      <span class="status-badge" class:active={state === 'active'} class:loading={state === 'loading' || (state === 'inactive' && queued)}>{state === 'active' ? (seeding ? 'Seeding' : 'Downloading') : state === 'inactive' ? (queued ? 'Queued' : 'Paused') : state === 'loading' ? 'Fetching metadata' : state === 'removed' ? 'Removed' : 'Loading'}</span>
       <code class="truncate min-w-0 max-w-full" title={infohash}>{infohash}</code>
     </div>
     <h2 class="torrent-title mb-4">
@@ -114,10 +115,10 @@
         </svg>
         <p class="text-slate-500 text-sm">Loading</p>
       </button>
-    {:else if state === 'active'}
+    {:else if state === 'active' || (state === 'inactive' && queued)}
       <button
         type="button"
-        aria-label={`Stop torrent ${name ?? infohash}`}
+        aria-label={queued ? `Remove ${name ?? infohash} from queue` : `Stop torrent ${name ?? infohash}`}
         class="grid"
         on:click={() => {
           Send({
@@ -130,7 +131,7 @@
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
-        <p class="text-slate-500 text-sm">Stop</p>
+        <p class="text-slate-500 text-sm">{queued ? 'Dequeue' : 'Stop'}</p>
       </button>
     {:else if state === 'removed'}
       <button

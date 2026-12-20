@@ -359,12 +359,13 @@ func wshandler(uc *UserConn, req *ConReq) {
 				_ = uc.SendMsg("resp", "error", "config was not saved: "+err.Error())
 				return
 			}
-			if Engine.Econfig.ListenCompletion != newconfig.ListenCompletion {
-				if !newconfig.ListenCompletion {
+			needListeners := newconfig.ListenCompletion || newconfig.MaxActiveDownloads > 0
+			hadListeners := Engine.Econfig.ListenCompletion || Engine.Econfig.MaxActiveDownloads > 0
+			if hadListeners != needListeners {
+				if !needListeners {
 					cancelCompletionListeners()
-				} else {
-					trntlist := Engine.Torc.Torrents()
-					for _, eachtrnt := range trntlist {
+				} else if Engine.Torc != nil {
+					for _, eachtrnt := range Engine.Torc.Torrents() {
 						if eachtrnt != nil {
 							listenForCompletion(eachtrnt)
 						}
@@ -374,6 +375,7 @@ func wshandler(uc *UserConn, req *ConReq) {
 			Engine.Econfig = newconfig
 			Info.Println("Torrent Configuration has been Updated by ", uc.Username)
 			Configmu.Unlock()
+			goEngineTask(promoteQueuedDownloads)
 			_ = uc.SendMsg("resp", "success", "New Torrent Config File has been set successfully")
 			return
 		case "listusersfortorrent":
@@ -1051,13 +1053,21 @@ func wshandler(uc *UserConn, req *ConReq) {
 				_ = uc.SendMsg("resp", "error", err.Error())
 				return
 			}
-			_ = uc.SendMsgU("resp", "info", ih.HexString(), "Syncing "+filepath.Base(req.Data2)+" to FileJump")
+			if FileJumpSync.IsWaiting(ih, req.Data2) {
+				_ = uc.SendMsgU("resp", "info", ih.HexString(), "Queued upload for "+filepath.Base(req.Data2)+" — starts when download completes")
+			} else {
+				_ = uc.SendMsgU("resp", "info", ih.HexString(), "Syncing "+filepath.Base(req.Data2)+" to FileJump")
+			}
 		} else {
 			if err := FileJumpSync.StartTorrentSync(uc.Username, ih); err != nil {
 				_ = uc.SendMsg("resp", "error", err.Error())
 				return
 			}
-			_ = uc.SendMsgU("resp", "info", ih.HexString(), "Syncing torrent to FileJump")
+			if FileJumpSync.IsWaiting(ih, "") {
+				_ = uc.SendMsgU("resp", "info", ih.HexString(), "Queued torrent upload — starts when download completes")
+			} else {
+				_ = uc.SendMsgU("resp", "info", ih.HexString(), "Syncing torrent to FileJump")
+			}
 		}
 		return
 	case "cancelsync":

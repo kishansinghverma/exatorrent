@@ -106,6 +106,13 @@ func TestFileJumpFastUploadAndRetry(t *testing.T) {
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": list})
 
+		case r.Method == http.MethodGet && r.URL.Path == "/api/files":
+			if r.Header.Get("Authorization") != "Bearer pat_test_secret" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []fileJumpFile{}})
+
 		case r.Method == http.MethodPost && r.URL.Path == "/api/folders":
 			var req struct {
 				Name     string `json:"name"`
@@ -230,6 +237,82 @@ func TestFileJumpFastUploadAndRetry(t *testing.T) {
 	}
 	if !bytes.Equal(reassembled.Bytes(), payload) {
 		t.Fatalf("uploaded S3 payload does not match source file")
+	}
+}
+
+func TestFileJumpSkipsExistingRemoteFile(t *testing.T) {
+	t.Setenv("FILEJUMP_TOKEN", "pat_test_secret")
+
+	tmpDir := t.TempDir()
+	oldTrntDir := Dirconfig.TrntDir
+	Dirconfig.TrntDir = tmpDir
+	defer func() { Dirconfig.TrntDir = oldTrntDir }()
+
+	ih := metainfo.NewHashFromHex("abcdef0123456789abcdef0123456789abcdef01")
+	relPath := "Bundle/movie.mkv"
+	payload := []byte("already-uploaded-content")
+
+	targetFile := filepath.Join(tmpDir, ih.HexString(), filepath.FromSlash(relPath))
+	if err := os.MkdirAll(filepath.Dir(targetFile), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetFile, payload, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var initCalled atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/folders":
+			if r.URL.Query().Get("parent_id") == "" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"success": true,
+					"data":    []fileJumpFolder{{ID: 10, Name: "ExaTorrent"}},
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    []fileJumpFolder{{ID: 20, Name: "Bundle"}},
+			})
+
+		case r.Method == http.MethodGet && r.URL.Path == "/api/files":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    []fileJumpFile{{ID: 99, Name: "movie.mkv", Size: int64(len(payload))}},
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/api/upload/direct/init":
+			initCalled.Store(true)
+			http.Error(w, "should not upload duplicate", http.StatusConflict)
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	mgr := NewSyncManager(server.URL)
+	if err := mgr.StartFileSync("adminuser", ih, relPath); err != nil {
+		t.Fatalf("StartFileSync failed: %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	var finalJob SyncJob
+	for time.Now().Before(deadline) {
+		jobs := mgr.SnapshotForUser("adminuser", true)
+		if len(jobs) == 1 && (jobs[0].State == "completed" || jobs[0].State == "error") {
+			finalJob = jobs[0]
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if initCalled.Load() {
+		t.Fatal("expected upload init to be skipped for existing remote file")
+	}
+	if finalJob.State != "completed" || finalJob.BytesSent != int64(len(payload)) || finalJob.SpeedBps != 0 {
+		t.Fatalf("unexpected final job state: %+v", finalJob)
 	}
 }
 

@@ -54,9 +54,23 @@
 
   let engsettingsOpen = false;
   let engsettingsstring = '';
+  let maxActiveDownloads = 0;
 
-  let whenengconfigChange = (ec: Object) => {
+  let whenengconfigChange = (ec: { maxactivedownloads?: number }) => {
+    maxActiveDownloads = Number(ec?.maxactivedownloads ?? 0);
     engsettingsstring = JSON.stringify(ec, null, 2);
+  };
+
+  let updateMaxActiveDownloads = (value: number | string) => {
+    const parsedValue = Math.max(0, Math.floor(Number(value) || 0));
+    maxActiveDownloads = parsedValue;
+    try {
+      const cfg = engsettingsstring ? JSON.parse(engsettingsstring) : {};
+      cfg.maxactivedownloads = parsedValue;
+      engsettingsstring = JSON.stringify(cfg, null, 2);
+    } catch {
+      // Leave JSON textarea intact if the user is mid-edit.
+    }
   };
 
   $: whenengconfigChange($engconfig);
@@ -421,6 +435,22 @@
 
       <div class="flex flex-col gap-1">
         {#if engsettingsOpen === true && $engconfig != null}
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 mb-2">
+            <label class="block text-sm font-medium text-slate-700 mb-1" for="max-active-downloads">
+              Max Active Downloads
+            </label>
+            <input
+              id="max-active-downloads"
+              type="number"
+              min="0"
+              step="1"
+              class="form-input bg-white border border-slate-300 text-slate-900 rounded-xl w-32"
+              bind:value={maxActiveDownloads}
+              on:input={() => updateMaxActiveDownloads(maxActiveDownloads)} />
+            <p class="text-xs text-slate-500 mt-1">
+              0 = unlimited. Extra torrents queue automatically and start once active downloads finish.
+            </p>
+          </div>
           <textarea
             aria-label="Engine settings JSON"
             class="form-textarea bg-slate-50 border-1 border-slate-300 max-w-3xl text-slate-900 resize-y appearance-none min-h-64 rounded-xl"

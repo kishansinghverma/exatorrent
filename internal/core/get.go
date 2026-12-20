@@ -22,6 +22,7 @@ type Torrent1 struct {
 	BytesWritten     int64    `json:"byteswritten,omitempty"`
 	Length           int64    `json:"length,omitempty"`
 	State            string   `json:"state"`
+	Queued           bool     `json:"queued,omitempty"`
 	Seeding          bool     `json:"seeding,omitempty"`
 	Private          bool     `json:"private,omitempty"`
 	CreationDate     int64    `json:"creationdate,omitempty"`
@@ -78,6 +79,7 @@ func GetTorrent(ih metainfo.Hash) (ret Torrent1) {
 		ret.State = "active"
 	} else {
 		ret.State = "inactive"
+		ret.Queued = isTorrentQueued(ih)
 	}
 	tdb, _ := Engine.TorDb.GetTorrent(t.InfoHash())
 	if tdb != nil {

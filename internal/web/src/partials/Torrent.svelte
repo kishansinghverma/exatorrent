@@ -114,14 +114,19 @@
   const syncPct = (job: SyncJob) => (job.totalbytes > 0 ? Math.min(100, Math.max(0, (job.bytessent / job.totalbytes) * 100)) : job.state === 'completed' ? 100 : 0);
 
   const syncStateLabel = (state: string) =>
-    state === 'queued' ? 'Queued' : state === 'uploading' ? 'Syncing' : state === 'completed' ? 'Synced' : state === 'canceled' ? 'Canceled' : state === 'error' ? 'Failed' : state;
+    state === 'waiting' ? 'Queued (waiting for download)' : state === 'queued' ? 'Queued' : state === 'uploading' ? 'Syncing' : state === 'completed' ? 'Synced' : state === 'canceled' ? 'Canceled' : state === 'error' ? 'Failed' : state;
 
+  $: torrentComplete = ($torrentinfo?.length ?? 0) > 0 && ($torrentinfo?.bytesmissing ?? 0) === 0 && ($torrentinfo?.bytescompleted ?? 0) >= ($torrentinfo?.length ?? 0);
   $: torrentSyncJobs = Object.values($syncjobs).filter((job) => job.infohash === infohash);
-  $: torrentSyncActive = torrentSyncJobs.some((job) => job.state === 'queued' || job.state === 'uploading');
-  $: torrentSyncCanStart = ($torrentinfo?.state === 'active' || $torrentinfo?.state === 'inactive') && ($torrentinfo?.bytescompleted ?? 0) > 0;
-  $: torrentSyncSent = torrentSyncJobs.reduce((acc, job) => acc + (job.bytessent ?? 0), 0);
-  $: torrentSyncTotal = torrentSyncJobs.reduce((acc, job) => acc + (job.totalbytes ?? 0), 0);
-  $: torrentSyncSpeed = torrentSyncJobs.reduce((acc, job) => acc + (job.state === 'uploading' ? job.speedbps ?? 0 : 0), 0);
+  $: torrentSyncFileJobs = torrentSyncJobs.filter((job) => job.path !== '');
+  $: torrentWaitingJob = torrentSyncJobs.find((job) => job.path === '' && job.state === 'waiting');
+  $: torrentSyncUploading = torrentSyncJobs.some((job) => job.state === 'queued' || job.state === 'uploading');
+  $: torrentSyncWaiting = torrentSyncJobs.some((job) => job.state === 'waiting');
+  $: torrentSyncActive = torrentSyncUploading || torrentSyncWaiting;
+  $: torrentSyncCanStart = $torrentinfo?.state === 'active' || $torrentinfo?.state === 'inactive' || $torrentinfo?.state === 'loading';
+  $: torrentSyncSent = torrentSyncFileJobs.reduce((acc, job) => acc + (job.bytessent ?? 0), 0);
+  $: torrentSyncTotal = torrentSyncFileJobs.reduce((acc, job) => acc + (job.totalbytes ?? 0), 0);
+  $: torrentSyncSpeed = torrentSyncFileJobs.reduce((acc, job) => acc + (job.state === 'uploading' ? job.speedbps ?? 0 : 0), 0);
   $: torrentSyncPct = torrentSyncTotal > 0 ? Math.min(100, Math.max(0, (torrentSyncSent / torrentSyncTotal) * 100)) : 0;
 </script>
 
@@ -130,7 +135,7 @@
 </svelte:head>
 
 <div class="mx-auto max-w-3xl">
-  <TorrentCard state={$torrentinfo?.state} name={$torrentinfo?.name} infohash={$torrentinfo?.infohash} bytescompleted={$torrentinfo?.bytescompleted} bytesmissing={$torrentinfo?.bytesmissing} length={$torrentinfo?.length} seeding={$torrentinfo?.seeding} downloadrate={$torrentinfo?.downloadrate} locked={$istrntlocked} isTorrentPage={true} />
+  <TorrentCard state={$torrentinfo?.state} name={$torrentinfo?.name} infohash={$torrentinfo?.infohash} bytescompleted={$torrentinfo?.bytescompleted} bytesmissing={$torrentinfo?.bytesmissing} length={$torrentinfo?.length} queued={$torrentinfo?.queued} seeding={$torrentinfo?.seeding} downloadrate={$torrentinfo?.downloadrate} locked={$istrntlocked} isTorrentPage={true} />
 
   <div class="bg-white grid grid-flow-col text-slate-900 p-2 surface mb-4">
     {#if $adminmode === false}
@@ -181,8 +186,8 @@
       <button
         type="button"
         disabled={!torrentSyncCanStart && !torrentSyncActive}
-        aria-label={torrentSyncActive ? `Cancel FileJump sync for ${$torrentinfo?.name ?? infohash}` : `Sync completed files to FileJump`}
-        title={torrentSyncActive ? 'Cancel FileJump sync' : torrentSyncCanStart ? 'Sync completed files to FileJump' : 'Available once a file finishes downloading'}
+        aria-label={torrentSyncUploading ? `Cancel FileJump upload for ${$torrentinfo?.name ?? infohash}` : torrentSyncWaiting ? `Cancel queued FileJump upload for ${$torrentinfo?.name ?? infohash}` : torrentComplete ? 'Upload completed files to FileJump' : 'Queue FileJump upload (starts when download finishes)'}
+        title={torrentSyncUploading ? 'Cancel FileJump upload' : torrentSyncWaiting ? 'Cancel queued FileJump upload' : torrentComplete ? 'Upload to FileJump' : 'Queue upload — starts automatically when download finishes'}
         class="archive-action disabled:opacity-40"
         on:click={() => {
           if (torrentSyncActive) {
@@ -191,31 +196,45 @@
             Send({ command: 'syncfilejump', data1: infohash });
           }
         }}>
-        {#if torrentSyncActive}
+        {#if torrentSyncUploading}
           <svg class="animate-spin h-5 w-5 mx-auto text-teal-700" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
           </svg>
           <p class="text-teal-700 text-sm">Syncing</p>
-        {:else}
+        {:else if torrentSyncWaiting}
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto text-teal-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <p class="text-teal-700 text-sm">Queued Upload</p>
+        {:else if torrentComplete}
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
           </svg>
-          <p class="text-slate-500 text-sm">Sync</p>
+          <p class="text-slate-500 text-sm">Upload</p>
+        {:else}
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <p class="text-slate-500 text-sm">Queue Upload</p>
         {/if}
       </button>
     </div>
   </div>
 
-  {#if torrentSyncJobs.length > 0}
+  {#if torrentWaitingJob && torrentSyncFileJobs.length === 0}
+    <div class="bg-white text-slate-900 p-4 surface mb-4 text-xs font-medium text-teal-700">
+      FileJump upload queued — will start automatically when download completes.
+    </div>
+  {:else if torrentSyncFileJobs.length > 0}
     <div class="bg-white text-slate-900 p-4 surface mb-4 space-y-2">
       <div class="flex flex-wrap justify-between items-center gap-2 text-xs font-medium text-slate-600 tabular-nums">
         <span class="font-semibold text-slate-800">
-          FileJump Sync ({torrentSyncJobs.filter((j) => j.state === 'completed').length}/{torrentSyncJobs.length} file{torrentSyncJobs.length === 1 ? '' : 's'})
+          FileJump Sync ({torrentSyncFileJobs.filter((j) => j.state === 'completed').length}/{torrentSyncFileJobs.length} file{torrentSyncFileJobs.length === 1 ? '' : 's'})
         </span>
         <div class="flex items-center gap-3">
           <span>{torrentSyncPct.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })} %</span>
-          {#if torrentSyncActive}
+          {#if torrentSyncUploading}
             <span>↑ {fileSize(torrentSyncSpeed)}/s</span>
           {/if}
         </div>
@@ -269,7 +288,9 @@
           {#each $torrentfiles as file (file.path)}
             {@const fileComplete = file.length > 0 && file.bytescompleted >= file.length}
             {@const syncJob = $syncjobs[`${infohash}|${file.path}`]}
-            {@const isSyncing = syncJob?.state === 'queued' || syncJob?.state === 'uploading'}
+            {@const isUploading = syncJob?.state === 'queued' || syncJob?.state === 'uploading'}
+            {@const isWaiting = syncJob?.state === 'waiting'}
+            {@const isSyncing = isUploading || isWaiting}
             <div class="text-slate-700 bg-slate-100 px-3 py-3 rounded-xl w-full my-1">
               <div class="file-progress-row">
                 <button
@@ -340,9 +361,9 @@
 
                 <button
                   type="button"
-                  disabled={!fileComplete && !isSyncing}
-                  aria-label={isSyncing ? `Cancel FileJump sync for ${file.displaypath}` : fileComplete ? `Sync ${file.displaypath} to FileJump` : `Sync ${file.displaypath} (available when complete)`}
-                  title={isSyncing ? 'Cancel FileJump sync' : fileComplete ? 'Sync to FileJump' : 'Available when the file is fully downloaded'}
+                  disabled={file.length <= 0 && !isSyncing}
+                  aria-label={isUploading ? `Cancel FileJump upload for ${file.displaypath}` : isWaiting ? `Cancel queued upload for ${file.displaypath}` : fileComplete ? `Upload ${file.displaypath} to FileJump` : `Queue upload for ${file.displaypath} (starts when complete)`}
+                  title={isUploading ? 'Cancel FileJump upload' : isWaiting ? 'Cancel queued upload' : fileComplete ? 'Upload to FileJump' : 'Queue upload — starts when the file finishes downloading'}
                   class="-mr-1 flex items-center p-2 rounded-xl bg-slate-100 focus:outline-none flex-shrink-0 ml-2 noHL control disabled:opacity-40"
                   on:click={() => {
                     if (isSyncing) {
@@ -351,18 +372,26 @@
                       Send({ command: 'syncfilejump', data1: infohash, data2: file.path });
                     }
                   }}>
-                  {#if isSyncing}
+                  {#if isUploading}
                     <svg class="animate-spin h-6 w-6 text-teal-700" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                       <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
                       <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    </svg>
+                  {:else if isWaiting}
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-teal-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
                   {:else if syncJob?.state === 'completed'}
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                     </svg>
-                  {:else}
+                  {:else if fileComplete}
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                  {:else}
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
                   {/if}
                 </button>
@@ -406,15 +435,17 @@
                       {/if}
                     </div>
                   </div>
-                  <div class="progress-track" role="progressbar" aria-label={`FileJump sync progress for ${file.displaypath}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}>
-                    <div class="progress-fill" style="width:{pct}%"></div>
-                  </div>
-                  <div class="text-xs text-slate-500 tabular-nums flex flex-wrap justify-between gap-2">
-                    <span>{fileSize(syncJob.bytessent)} / {fileSize(syncJob.totalbytes)}</span>
-                    {#if syncJob.error}
-                      <span class="text-rose-700">{syncJob.error}</span>
-                    {/if}
-                  </div>
+                  {#if syncJob.state !== 'waiting'}
+                    <div class="progress-track" role="progressbar" aria-label={`FileJump sync progress for ${file.displaypath}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}>
+                      <div class="progress-fill" style="width:{pct}%"></div>
+                    </div>
+                    <div class="text-xs text-slate-500 tabular-nums flex flex-wrap justify-between gap-2">
+                      <span>{fileSize(syncJob.bytessent)} / {fileSize(syncJob.totalbytes)}</span>
+                      {#if syncJob.error}
+                        <span class="text-rose-700">{syncJob.error}</span>
+                      {/if}
+                    </div>
+                  {/if}
                 </div>
               {/if}
             </div>

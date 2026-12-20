@@ -15,6 +15,7 @@ export interface DlObject {
   bytesmissing?: number;
   length?: number;
   state: string;
+  queued?: boolean;
   seeding?: boolean;
 }
 
@@ -123,6 +124,7 @@ interface TorcSettings {
   GlobalSeedRatio: number;
   SRRefresh: number;
   DontRemoveCacheInfo: boolean;
+  maxactivedownloads?: number;
 }
 
 interface DiskStats {
@@ -362,6 +364,8 @@ export let SocketHandler = (event: MessageEvent) => {
           toast.error(content);
         } else if (state === 'success') {
           toast.success(content);
+        } else if (state === 'info') {
+          toast.info(content);
         }
 
         let rl = get(resplist);
@@ -398,6 +402,7 @@ export let SocketHandler = (event: MessageEvent) => {
           bytesmissing: msg.data?.bytesmissing,
           length: msg.data?.length,
           state: msg.data?.state,
+          queued: msg.data?.queued,
           seeding: msg.data?.seeding
         } as DlObject])[0]);
       } else {

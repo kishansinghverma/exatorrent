@@ -366,6 +366,7 @@ type EngConfig struct {
 	GlobalSeedRatio     float64 `json:"globalseedratio"`        // Used by the explicit admin seed-ratio action
 	SRRefresh           int64   `json:"seedratiocheckinterval"` // Retained for config compatibility
 	DontRemoveCacheInfo bool    `json:"dontremovecacheinfo"`    // When Torrent is Deleted from Storage, it's cache file(.torrent) from Local Cache is not Deleted
+	MaxActiveDownloads  int     `json:"maxactivedownloads"`     // 0 = unlimited; extra torrents queue automatically
 
 	LockbyDefault bool `json:"lockbydefault"` // If set to true , locks every torrent on Add
 
@@ -450,6 +451,13 @@ func (ec *EngConfig) GetNOC() (ret bool) {
 	return
 }
 
+func (ec *EngConfig) GetMAD() (ret int) {
+	Configmu.Lock()
+	ret = ec.MaxActiveDownloads
+	Configmu.Unlock()
+	return
+}
+
 func (ec *EngConfig) WriteConfig() (err error) {
 	if err = ec.Validate(); err != nil {
 		return err
@@ -493,6 +501,9 @@ func (ec *EngConfig) Validate() error {
 	}
 	if ec.GlobalSeedRatio < 0 || math.IsNaN(ec.GlobalSeedRatio) || math.IsInf(ec.GlobalSeedRatio, 0) {
 		return fmt.Errorf("global seed ratio must be a finite, non-negative number")
+	}
+	if ec.MaxActiveDownloads < 0 {
+		return fmt.Errorf("max active downloads must be 0 or greater")
 	}
 	for _, value := range ec.TrackerListURLs {
 		if err := validateHTTPURL(value, false); err != nil {
